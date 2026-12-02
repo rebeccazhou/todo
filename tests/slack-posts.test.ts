@@ -5,8 +5,12 @@ const fixture = (): DeliveryJob => ({ task_id: '00000000-0000-0000-0000-00000000
   task: { id: '00000000-0000-0000-0000-000000000001', text: 'Prepare the event brief', assignee: 'Vivian', assignee_slack_id: 'U123', creator: 'Rebecca', status: 'progress', period: 'future', due_date: '2026-12-10', scheduled_week: '2026-12-07', category_label: 'Soft Services', notes: 'Bring two venue options', supporting_links: [{ url: 'https://docs.google.com/document/d/test', label: 'Event brief' }] } });
 Deno.test('Slack task post includes assignment, due date, status, timing, category, notes and links', () => {
   const message = taskMessage(fixture(), 'https://example.com/'); const content = JSON.stringify(message);
-  for (const value of ['Prepare the event brief','<@U123>','Dec 10, 2026','In Progress','Next Week','Soft Services','Rebecca','Bring two venue options','docs.google.com','Open To Do']) assert(content.includes(value), `Missing ${value}`);
+  for (const value of ['Prepare the event brief','Vivian','Dec 10','In Progress','Next Week','Soft Services','Rebecca','Bring two venue options','docs.google.com']) assert(content.includes(value), `Missing ${value}`);
   assert(message.unfurl_links === false && message.unfurl_media === false);
+  assert(!message.blocks.some(block => block.fields), 'Metadata should not use a two-column field grid');
+  assert(message.blocks[0].text.text.includes('https://example.com/?task='), 'The task title should open To Do');
+  assert(message.blocks[1].type === 'context' && !message.blocks[1].elements[0].text.includes('\n'));
+  assert(!content.includes('<@U123>'), 'Routine task metadata should use quiet names, without mention highlighting');
   assert(taskMessage({ ...fixture(), redacted: true }, 'https://example.com/').text === 'This task is now private.');
   assert(!JSON.stringify(taskMessage({ ...fixture(), redacted: true }, 'https://example.com/')).includes('venue'));
 });

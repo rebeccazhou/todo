@@ -18,7 +18,7 @@ function link(url: string, label: string) {
     return `<${parsed.href.replaceAll('|', '%7C')}|${escape(label).replaceAll('|', '¦')}>`;
   } catch { return null; }
 }
-const date = (value: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
+const date = (value: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(value.slice(0, 4) !== String(new Date().getUTCFullYear()) ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
 const section = (text: string, markdown = false) => ({ type: 'section', text: { type: markdown ? 'mrkdwn' : 'plain_text', text, ...(markdown ? { verbatim: true } : { emoji: false }) } });
 export function taskMessage(job: DeliveryJob, appURL: string) {
   if (job.redacted || !job.task) {
@@ -29,16 +29,16 @@ export function taskMessage(job: DeliveryJob, appURL: string) {
   const url = new URL(appURL); url.searchParams.set('task', task.id);
   const status = ({ backlog: 'Backlog', todo: 'To Do', progress: 'In Progress', waiting: 'Waiting', complete: 'Complete' } as Record<string, string>)[task.status] || task.status;
   const timing = task.review_week ? 'Needs weekly review' : ({ week: 'This Week', future: 'Next Week', backlog: 'Backlog' } as Record<string, string>)[task.period] || task.period;
-  const assignee = task.assignee_slack_id && /^[UW][A-Z0-9]+$/.test(task.assignee_slack_id) ? `<@${task.assignee_slack_id}>` : escape(task.assignee || 'Unassigned');
-  const fields = [
-    { type: 'mrkdwn', text: `*Assigned to*\n${assignee}` },
-    { type: 'plain_text', text: `Status\n${status}` },
-    { type: 'plain_text', text: `Timing\n${timing}${task.scheduled_week ? ` · week of ${date(task.scheduled_week)}` : ''}` },
-    ...(task.due_date ? [{ type: 'plain_text', text: `Due\n${date(task.due_date)}` }] : []),
-    ...(task.category_label ? [{ type: 'plain_text', text: `Category\n${task.category_label}` }] : []),
-    ...(task.creator ? [{ type: 'plain_text', text: `Added by\n${task.creator}` }] : []),
+  const metadata = [
+    task.assignee || 'Unassigned', status, timing,
+    ...(task.due_date ? [`Due ${date(task.due_date)}`] : []),
+    ...(task.category_label ? [task.category_label] : []),
+    ...(task.creator && task.creator !== task.assignee ? [`Added by ${task.creator}`] : []),
+  ].filter((value, index, values) => values.indexOf(value) === index).join(' · ');
+  const blocks: any[] = [
+    section(`*${link(url.href, task.text.slice(0, 1000))}*`, true),
+    { type: 'context', elements: [{ type: 'plain_text', text: metadata, emoji: false }] },
   ];
-  const blocks: any[] = [section(task.text.slice(0, 2800)), { type: 'section', fields }];
   let notes = task.notes || '';
   const shortened = notes.length > 18000;
   notes = notes.slice(0, 18000);
@@ -53,8 +53,7 @@ export function taskMessage(job: DeliveryJob, appURL: string) {
     const reference = link(source.url, source.label || 'Supporting link');
     if (reference && reference.length <= 2800) blocks.push(section(reference, true));
   }
-  blocks.push(section(link(url.href, 'Open To Do')!, true));
-  return { text: `${task.text}\nAssigned to ${task.assignee || 'Unassigned'} · ${status}${task.due_date ? ` · Due ${date(task.due_date)}` : ''}\n${url.href}`, blocks, attachments: [], unfurl_links: false, unfurl_media: false };
+  return { text: `${task.text}\n${metadata}\n${url.href}`, blocks, attachments: [], unfurl_links: false, unfurl_media: false };
 }
 
 type JobStore = (action: string, task: string, token: string, payload?: Record<string, unknown>) => Promise<any>;
