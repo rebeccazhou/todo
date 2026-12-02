@@ -5,7 +5,7 @@
     todo: { label: 'To Do', color: '#6AC6DF' },
     progress: { label: 'In Progress', color: '#DFDF6A' },
     waiting: { label: 'Waiting', color: '#C26ADF' },
-    complete: { label: 'Complete', color: '#819387' },
+    complete: { label: 'Complete', color: '#6ADF7C' },
   };
   function mondayStart(now) {
     const date = new Date(now);

@@ -4,7 +4,7 @@ A minimal weekly task list shared by the web app and Tauri Mac wrapper, with ind
 
 ## Workspace setup and release
 
-Release **v0.1.7** deploys the shared workspace and refined minimal UI to [the web app](https://rebeccazhou.github.io/todo/) and the Mac updater. Existing tasks remain private. The migration retains a recovery snapshot in the non-exposed `todo_private.todos_before_workspace` table.
+Release **v0.1.8** deploys the shared workspace and refined minimal UI to [the web app](https://rebeccazhou.github.io/todo/) and the Mac updater. Existing tasks remain private. The migration retains a recovery snapshot in the non-exposed `todo_private.todos_before_workspace` table.
 
 For a fresh installation, run `supabase/schema.sql`, create the owner's Supabase Auth account, and then apply `supabase/migrations/20261202161450_executive_workspace.sql`. Sign in by email (the existing `rz` alias still works). If there are no existing tasks or preferences, choose **Create workspace** after signing in. Additional accounts join through address-bound invitation links; workspace administration is restricted to the owner.
 
@@ -71,7 +71,7 @@ npm run tauri build
 Build output:
 
 - `src-tauri/target/release/bundle/macos/Todo.app`
-- `src-tauri/target/release/bundle/dmg/Todo_0.1.7_aarch64.dmg`
+- `src-tauri/target/release/bundle/dmg/Todo_0.1.8_aarch64.dmg`
 
 ## Mac app updates
 
