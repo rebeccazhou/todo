@@ -693,6 +693,10 @@ function renderWorkspaceSettings() {
       })); invites.append(row); }
     }); panel.append(invites);
   }
+  const guide = el('a', '', 'EA guide');
+  guide.href = `${DEFAULT_WEB_APP_URL.replace(/\/$/, '')}/guide.html`;
+  guide.target = '_blank'; guide.rel = 'noopener';
+  panel.append(guide);
   panel.append(button('Sign out', 'Sign out', async () => {
     await flushRemoteTasks(); if (saveRequested) return showToast('Save pending changes before signing out');
     elements.settingsDialog.close(); await supabaseClient.auth.signOut(); clearAccount();

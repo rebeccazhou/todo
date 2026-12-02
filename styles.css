@@ -130,7 +130,7 @@ body:not(.auth-pending) .auth-gate {
   grid-template-columns: 308px minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
-  width: min(100%, 1024px);
+  width: 100%;
   background: var(--bg);
   transition: grid-template-columns 180ms ease;
 }
