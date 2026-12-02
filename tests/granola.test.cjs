@@ -1,6 +1,27 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { matchTask, extractActions, safeUrl } = require('../granola.js');
+const { guessCategory, syncDue } = require('../granola.js');
+
+test('category guesses use meeting context and similar tasks, ignoring archived categories', () => {
+  const categories = [{ id: 'work', label: 'Soft Services' }, { id: 'server', label: 'Server' }, { id: 'personal', label: 'Personal' }, { id: 'old', label: 'Hiring', archived: true }];
+  assert.equal(guessCategory({ text: 'Send the launch deck', meetingTitle: 'Soft Services creative review' }, categories), 'work');
+  assert.equal(guessCategory({ text: 'Book the dentist appointment' }, categories), 'personal');
+  assert.equal(guessCategory({ text: 'Update deployment logs' }, categories, [{ text: 'Review deployment logs', category: 'server' }]), 'server');
+  assert.notEqual(guessCategory({ text: 'Hiring follow-up' }, categories), 'old');
+  assert.equal(guessCategory({ text: 'Follow up' }, categories, [{ text: 'Other action', category: 'work' }]), 'work');
+});
+
+test('hourly sync waits for the interval, retries errors conservatively, and requires a connection', () => {
+  const now = 10 * 3600000;
+  assert.equal(syncDue({ enabled: true, ready: true, now }), true);
+  assert.equal(syncDue({ enabled: true, ready: true, lastSuccess: now - 3599999, now }), false);
+  assert.equal(syncDue({ enabled: true, ready: true, lastSuccess: now - 3600000, now }), true);
+  assert.equal(syncDue({ enabled: true, ready: true, lastAttempt: now - 899999, now }), false);
+  assert.equal(syncDue({ enabled: true, ready: true, lastAttempt: now - 900000, now }), true);
+  assert.equal(syncDue({ enabled: false, ready: true, now }), false);
+  assert.equal(syncDue({ enabled: true, ready: false, now }), false);
+});
 
 test('checks exact duplicates across categories, later and completion archives', () => {
   const tasks = [{ id: 'later', text: 'Send Q4 deck to Maya!', category: 'other', period: 'future', completed: true }];

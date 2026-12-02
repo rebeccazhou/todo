@@ -1,4 +1,7 @@
 import { verifySlackSignature } from './slack-security.ts';
+import { callSlack } from './slack-api.ts';
+import { slackThread, threadUnread, matchesSlackReader } from './slack-unread.ts';
+import { deliverTask } from './slack-posts.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 
 declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void };
@@ -13,10 +16,7 @@ function cors(request: Request) {
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const plain = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 async function slack(method: string, body: Record<string, unknown>) {
-  const response = await fetch(`https://slack.com/api/${method}`, { method: 'POST', headers: { Authorization: `Bearer ${env('SLACK_BOT_TOKEN')}`, 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(body), signal: AbortSignal.timeout(1800) });
-  const result = await response.json();
-  if (!result.ok) throw new Error(`Slack: ${result.error}`);
-  return result;
+  return await callSlack(method, body, env('SLACK_BOT_TOKEN'));
 }
 async function call(client: SupabaseClient, name: string, args: Record<string, unknown>): Promise<any> {
   const { data, error } = await client.rpc(name, args);
@@ -39,7 +39,7 @@ async function openShortcut(payload: any) {
     inputBlock('owner', 'Assigned to', { type: 'static_select', options: members }),
     inputBlock('period', 'Weekly focus', { type: 'static_select', options: [option('week', 'This Week'), option('future', 'Next Week'), option('backlog', 'Backlog')], initial_option: option('backlog', 'Backlog') }),
     ...(categories.length ? [inputBlock('category', 'Category', { type: 'static_select', options: categories.slice(0, 100) }, true)] : []),
-    inputBlock('notes', 'Notes', { type: 'plain_text_input', multiline: true, max_length: 10000 }, true),
+    inputBlock('notes', 'Notes', { type: 'plain_text_input', multiline: true, max_length: 3000 }, true),
   ];
   await slack('views.open', { trigger_id: payload.trigger_id, view: {
     type: 'modal', callback_id: linkExisting ? 'link_existing_todo_submit' : 'create_todo_submit', private_metadata: context.context_id,
@@ -69,6 +69,41 @@ async function submitShortcut(payload: any) {
     return json({ response_action: 'errors', errors: { [linkExisting ? 'task' : 'name']: error instanceof Error ? error.message : 'Could not save. Please retry.' } });
   }
 }
+async function unreadThreads(client: SupabaseClient, userId: string, body: any) {
+  const ids = body.task_ids;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuid.test(body.workspace_id || '') || !Array.isArray(ids) || ids.length > 20 || !ids.every(id => typeof id === 'string' && uuid.test(id))) return json({ error: 'Choose up to 20 tasks in your workspace' }, 400);
+  const { data: member, error: memberError } = await client.from('workspace_members').select('user_id').eq('workspace_id', body.workspace_id).eq('user_id', userId).maybeSingle();
+  if (memberError || !member) return json({ error: 'Workspace access denied' }, 403);
+  const { data: connection, error: connectionError } = await client.from('slack_connections').select('team_id,channel_id').eq('workspace_id', body.workspace_id).maybeSingle();
+  const { data: identity, error: identityError } = await admin.from('slack_identities').select('team_id,slack_user_id').eq('workspace_id', body.workspace_id).eq('user_id', userId).maybeSingle();
+  if (connectionError || identityError) return json({ error: 'Could not check your Slack connection' }, 503);
+  if (!connection || !identity || identity.team_id !== connection.team_id) return json({ enabled: false, unread: {} });
+  // Personal credentials stay in server secrets, never in the task/client tables.
+  let tokens: Record<string, string> = {};
+  try { tokens = JSON.parse(env('SLACK_USER_TOKENS') || '{}'); } catch { /* An invalid setup cannot enable badges. */ }
+  const token = tokens[`${identity.team_id}:${identity.slack_user_id}`] || env('SLACK_USER_TOKEN');
+  if (!token) return json({ enabled: false, unread: {} });
+  const auth = await callSlack('auth.test', {}, token);
+  // Never show another person's (or the bot's) read state as the current user's.
+  if (!matchesSlackReader(auth, identity)) return json({ enabled: false, unread: {} });
+  if (!ids.length) return json({ enabled: true, unread: {} });
+  const { data: tasks, error } = await client.from('todos').select('id,discussion_url').eq('workspace_id', body.workspace_id).eq('visibility', 'shared').eq('approval', 'accepted').is('deleted_at', null).in('id', ids);
+  if (error) return json({ error: 'Could not check task discussions' }, 503);
+  const unread: Record<string, boolean | null> = {};
+  // Bound concurrent Slack requests; no messages or read cursors are stored.
+  for (let offset = 0; offset < (tasks || []).length; offset += 4) {
+    await Promise.all(tasks!.slice(offset, offset + 4).map(async task => {
+      const thread = slackThread(task.discussion_url || '', connection.channel_id);
+      if (!thread) return;
+      try {
+        const result = await callSlack('conversations.replies', { ...thread, limit: 100 }, token);
+        unread[task.id] = threadUnread(result.messages || [], identity.slack_user_id, result.has_more);
+      } catch { unread[task.id] = null; }
+    }));
+  }
+  return json({ enabled: true, unread });
+}
 async function appRequest(request: Request) {
   const authorization = request.headers.get('authorization');
   if (!authorization?.startsWith('Bearer ')) return json({ error: 'Sign in first' }, 401);
@@ -76,7 +111,12 @@ async function appRequest(request: Request) {
   const { data: { user }, error } = await client.auth.getUser();
   if (error || !user) return json({ error: 'Invalid session' }, 401);
   const body = await request.json();
+  if (body.action === 'unread_threads') return await unreadThreads(client, user.id, body);
   if (body.action !== 'start_discussion') return json({ error: 'Unknown action' }, 400);
+  const { data: target } = await client.from('todos').select('workspace_id,visibility,approval,discussion_url').eq('id', body.task_id).is('deleted_at', null).maybeSingle();
+  if (!target || target.visibility !== 'shared' || target.approval !== 'accepted') return json({ error: 'Shared task access required' }, 403);
+  const { data: connection } = await client.from('slack_connections').select('notifications').eq('workspace_id', target.workspace_id).maybeSingle();
+  if (connection?.notifications) return json(target.discussion_url ? { url: target.discussion_url } : { queued: true });
   // Reserve atomically before sending; private tasks and pending proposals fail here.
   const reserved = await call(client, 'discussion_command', { task: body.task_id, action: 'reserve' });
   if (reserved.url) return json({ url: reserved.url });
@@ -117,6 +157,14 @@ async function handleRequest(request: Request) {
       }
       if (payload.type === 'view_submission' && ['create_todo_submit', 'link_existing_todo_submit'].includes(payload.view.callback_id)) return await submitShortcut(payload);
       return new Response('');
+    }
+    const body = await request.clone().json();
+    if (body.action === 'sync_queued_task') {
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuid.test(body.task_id || '') || !uuid.test(body.dispatch_token || '')) return json({ error: 'Invalid delivery request' }, 400);
+      await deliverTask(body.task_id, body.dispatch_token,
+        (action, task, token, payload = {}) => call(admin, 'slack_sync_job', { action, task, token, payload }), slack, env('TODO_APP_URL'));
+      return json({ ok: true });
     }
     return await appRequest(request);
   } catch (error) {

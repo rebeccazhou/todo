@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { sort, safeURL, weekKey, isCompletionArchived } = require('../workflow.js');
+const { sort, safeURL, weekKey, isCompletionArchived, linkSource } = require('../workflow.js');
 const fixtures = [
   {id:'a',text:'Zulu',status:'waiting',due_date:null,sortOrder:0,createdAt:'2026-01-01'},
   {id:'b',text:'Alpha',status:'todo',due_date:'2026-12-10',sortOrder:1,createdAt:'2026-03-01'},
@@ -41,4 +41,13 @@ test('reopened tasks leave the archive and completing again starts a new window'
   assert.equal(isCompletionArchived({completed:true, completed_at:'2026-12-02T17:00:00Z'}, '2026-12-03T17:00:00Z'), false);
   assert.equal(isCompletionArchived({completed:true, completedAt:null}), true);
   assert.equal(isCompletionArchived({completed:true, completedAt:'invalid'}), true);
+});
+
+test('source labels reflect the actual URL and reject lookalike domains', () => {
+  assert.equal(linkSource('https://notes.granola.ai/d/example'), 'Granola');
+  assert.equal(linkSource('https://docs.google.com/document/d/example'), 'Doc');
+  assert.equal(linkSource('https://team.slack.com/archives/C123/p123'), 'Slack');
+  assert.equal(linkSource('https://docs.google.com/spreadsheets/d/example'), 'Sheet');
+  assert.equal(linkSource('https://notes.granola.ai.evil.example/x'), 'notes.granola.ai.evil.example');
+  assert.equal(linkSource('javascript:alert(1)'), 'Link');
 });

@@ -58,6 +58,7 @@ const state = {
   members: [],
   proposals: [],
   snapshot: new Map(),
+  slackUnread: new Map(),
   expandedTaskId: null,
   ownerFilter: "mine",
   categories: loadCategories(),
@@ -190,11 +191,11 @@ function getCategoryAbbreviation(categoryId) {
 }
 
 function getDefaultCategory() {
-  return state.view === "all-week" ? state.categories[0].id : state.view;
+  return ["all-week", "granola"].includes(state.view) ? state.categories.find(category => !category.archived)?.id : state.view;
 }
 
 function getViewLabel(view = state.view) {
-  return view === "all-week" ? "This Week" : getCategoryLabel(view);
+  return view === "granola" ? "Granola" : view === "all-week" ? "This Week" : getCategoryLabel(view);
 }
 
 function createTask(text, category, period) {
@@ -463,6 +464,7 @@ function renderTabs() {
     button.addEventListener("click", () => setView(tab.id));
     elements.viewTabs.append(button);
   });
+  globalThis.GranolaInbox?.appendTab(elements.viewTabs);
 }
 
 function moveCategory(categoryId, direction) {
@@ -573,7 +575,20 @@ function closeSettings() {
 function renderTask(task, options = {}) {
   const node = elements.taskTemplate.content.firstElementChild.cloneNode(true);
   const checkbox = node.querySelector(".status-dot");
-  const title = node.querySelector(".task-title");
+  const originalTitle = node.querySelector('.task-title');
+  const expanded = state.expandedTaskId === task.id;
+  const title = document.createElement('button'); title.type = 'button'; title.className = 'task-title task-name';
+  title.setAttribute('aria-label', `${expanded ? 'Close' : 'Open'} task: ${task.text}`);
+  title.setAttribute('aria-expanded', String(expanded));
+  title.setAttribute('aria-description', 'Enter toggles details. Shift F10 opens task actions.');
+  originalTitle.replaceWith(title);
+  node.addEventListener('click', event => {
+    if (event.target.closest('.status-dot, .task-meta, .status-menu, .task-details')) return;
+    state.expandedTaskId = state.expandedTaskId === task.id ? null : task.id;
+    render();
+  });
+  title.addEventListener('contextmenu', event => { event.preventDefault(); openTaskActions(task); });
+  title.addEventListener('keydown', event => { if (event.shiftKey && event.key === 'F10') { event.preventDefault(); openTaskActions(task); } });
   const draggable = Boolean(options.draggable ?? !task.completed) && state.preferences.sortBy === "manual" && task.approval === "accepted";
 
   node.classList.toggle("is-complete", task.completed);
@@ -586,7 +601,8 @@ function renderTask(task, options = {}) {
   checkbox.setAttribute("aria-label", `Change status: ${task.text}. Currently ${TodoWorkflow.STATUSES[task.status]?.label}`);
   title.value = options.showCategoryPrefix ? `${getCategoryAbbreviation(task.category)} ${task.text}` : task.text;
   title.dataset.taskId = task.id;
-  title.readOnly = Boolean(options.showCategoryPrefix);
+  title.readOnly = true;
+  title.textContent = title.value;
 
   if (draggable) {
     node.addEventListener("pointerdown", (event) => startTaskPointerDrag(event, task, node));
@@ -606,34 +622,6 @@ function renderTask(task, options = {}) {
   );
   installStatusMenu(checkbox, task);
   appendTaskAccessories(node, task);
-  title.addEventListener("input", () => {
-    if (title.readOnly) {
-      return;
-    }
-
-    resizeTextArea(title);
-    updateTaskText(task.id, title.value);
-  });
-  title.addEventListener("keydown", (event) => {
-    if (title.readOnly) {
-      return;
-    }
-
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      const remainingText = title.value.slice(title.selectionStart).trim();
-      title.value = title.value.slice(0, title.selectionStart).trim();
-      updateTaskText(task.id, title.value);
-      insertTasksAfter(task.id, remainingText || "");
-
-      if (!remainingText) {
-        state.focusDraftPeriod = task.period;
-        render();
-      }
-    }
-  });
-
-  requestAnimationFrame(() => resizeTextArea(title));
   return node;
 }
 
@@ -740,7 +728,7 @@ function startTaskPointerDrag(event, task, node) {
   }
 
   const title = event.target.closest?.(".task-title");
-  if (event.target.closest?.(".task-check, button, a, .task-details, .task-meta, .status-menu")) {
+  if (event.target.closest?.(".task-check, button:not(.task-name), a, .task-details, .task-meta, .status-menu")) {
     return;
   }
 
@@ -771,7 +759,7 @@ function activateTaskPointerDrag() {
   // the drag is intentional, collapse that selection and remove its caret.
   if (drag.title) {
     const selectionEnd = drag.title.selectionEnd ?? drag.title.value.length;
-    drag.title.setSelectionRange(selectionEnd, selectionEnd);
+    drag.title.setSelectionRange?.(selectionEnd, selectionEnd);
     drag.title.blur();
   }
   window.getSelection()?.removeAllRanges();
@@ -911,6 +899,11 @@ function renderSection(title, tasks, options = {}) {
 }
 
 function renderContent() {
+  const inbox = state.view === "granola";
+  document.querySelector('#suggestionsPanel').hidden = !inbox;
+  elements.content.hidden = inbox;
+  globalThis.GranolaInbox?.render();
+  if (inbox) return;
   const openWeekTasks = getOpenWeekTasks();
   const completedWeekTasks = getCompletedWeekTasks();
   const laterTasks = getLaterTasks();
@@ -968,14 +961,15 @@ function render() {
   applyPreferences();
   renderTabs();
 
-  elements.viewTitle.textContent = "This Week";
-  elements.viewContext.textContent = state.view === "all-week" ? "" : getViewLabel();
+  elements.viewTitle.textContent = state.view === "granola" ? "Granola" : "This Week";
+  elements.viewContext.textContent = ["all-week", "granola"].includes(state.view) ? "" : getViewLabel();
 
   renderWorkspaceControls();
   renderContent();
   renderWeatherStamp();
   focusRequestedDraft();
   focusRequestedTask();
+  refreshSlackUnread();
 }
 
 function focusRequestedDraft() {
@@ -1127,6 +1121,13 @@ function initializeApp() {
   }
 
   appInitialized = true;
+  let contentWidth;
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width === contentWidth) return;
+    contentWidth = entry.contentRect.width;
+    requestAnimationFrame(() => elements.content.querySelectorAll('textarea').forEach(resizeTextArea));
+  }).observe(elements.content);
+
   elements.railToggle.addEventListener("click", toggleRail);
   elements.themeToggle.addEventListener("click", toggleTheme);
   elements.settingsToggle.addEventListener("click", openSettings);
@@ -1160,6 +1161,7 @@ function initializeApp() {
   });
 
   window.addEventListener("focus", syncFromRemote);
+  window.addEventListener("focus", () => refreshSlackUnread(true));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) syncFromRemote(); });
   setInterval(() => { if (!document.hidden) syncFromRemote(); }, 60000);
   render();

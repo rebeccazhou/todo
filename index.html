@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Personal To Do List</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=20261202-slack-posts" />
   </head>
   <body class="auth-pending">
     <section id="authGate" class="auth-gate" aria-live="polite">
@@ -53,8 +53,38 @@
           </div>
         </header>
 
-        <button id="suggestionsToggle" class="suggestions-toggle" type="button">From Granola<span id="suggestionsCount"></span></button>
         <div id="content" class="content"></div>
+        <section id="suggestionsPanel" class="granola-inbox" aria-label="Granola suggestions" hidden>
+          <div class="inbox-toolbar">
+            <div class="inbox-filters" role="group" aria-label="Suggestion review status">
+              <button id="suggestionsPending" type="button" aria-pressed="true">To review <span id="suggestionsCount"></span></button>
+              <button id="suggestionsReviewed" type="button" aria-pressed="false">Reviewed</button>
+            </div>
+            <button id="granolaSync" class="quiet-button" type="button">Sync now</button>
+          </div>
+          <p id="suggestionsStatus" class="suggestions-status" role="status"></p>
+          <div id="suggestionsList"></div>
+          <footer class="granola-tools" aria-label="Granola tools">
+          <details id="granolaConnection" class="granola-connect"><summary>Connection &amp; sync</summary>
+            <p id="suggestionsSyncState" class="inbox-sync-state"></p>
+            <p id="granolaKeyHelp">The Mac app saves your key in macOS Keychain.</p>
+            <label>Your name in meeting notes<input id="granolaNames" placeholder="Rebecca, Rebecca Zhou" autocomplete="off" /></label>
+            <label>Granola personal API key<input id="granolaKey" type="password" autocomplete="off" /></label>
+            <div class="inbox-key-actions"><button id="granolaSaveKey" type="button">Save key</button><button id="granolaClearKey" type="button" disabled>Clear key</button></div>
+            <p id="granolaKeyStatus" role="status">No API key saved.</p>
+            <label class="inbox-auto-sync"><input id="granolaAutoSync" type="checkbox" checked /> Sync hourly while Todo is open</label>
+            <p>Checks the last 14 days of summaries for actions assigned to you. A check runs when Todo reopens if one is due.</p>
+          </details>
+          <details class="granola-connect"><summary>Paste action items</summary>
+            <form id="granolaImport">
+              <label>Meeting title<input id="granolaMeetingTitle" placeholder="Weekly team meeting" /></label>
+              <label>Granola note link (optional)<input id="granolaMeetingUrl" type="url" placeholder="https://notes.granola.ai/…" /></label>
+              <label>Your action items, one per line<textarea id="granolaPaste" rows="5" required placeholder="Paste only items assigned to you"></textarea></label>
+              <button type="submit">Review suggestions</button>
+            </form>
+          </details>
+          </footer>
+        </section>
       </section>
     </main>
 
@@ -70,30 +100,6 @@
         </div>
         <div id="categoryList" class="category-list"></div>
         <button id="addCategory" class="add-category" type="button">+ Add category</button>
-      </div>
-    </dialog>
-
-    <dialog id="suggestionsDialog" class="settings-dialog suggestions-dialog" aria-labelledby="suggestionsTitle">
-      <div class="settings-panel">
-        <header class="settings-header"><h2 id="suggestionsTitle">From your meetings</h2><button id="suggestionsClose" type="button" aria-label="Close suggestions">×</button></header>
-        <p class="settings-hint">Review action items before adding them. We check every category, Later, and completed tasks for matches.</p>
-        <p id="suggestionsStatus" class="suggestions-status" role="status"></p>
-        <div id="suggestionsList"></div>
-        <details class="granola-connect"><summary>Sync with Granola</summary>
-          <p>Use a personal API key from Granola → Settings → Connectors → API keys. Requires Granola Business or Enterprise. Your key is kept only while this app is open.</p>
-          <label>Your name in meeting notes (comma-separated aliases)<input id="granolaNames" placeholder="Rebecca, Rebecca Zhou" autocomplete="off" /></label>
-          <label>Granola personal API key<input id="granolaKey" type="password" autocomplete="off" /></label>
-          <button id="granolaSync" type="button">Check recent meetings</button>
-          <p>Checks 14 days of summaries for actions explicitly assigned to your name. Review full notes for anything omitted.</p>
-        </details>
-        <details class="granola-connect"><summary>Paste action items</summary>
-          <form id="granolaImport">
-            <label>Meeting title<input id="granolaMeetingTitle" placeholder="Weekly team meeting" /></label>
-            <label>Granola note link (optional)<input id="granolaMeetingUrl" type="url" placeholder="https://notes.granola.ai/…" /></label>
-            <label>Your action items, one per line<textarea id="granolaPaste" rows="5" required placeholder="Paste only items assigned to you"></textarea></label>
-            <button type="submit">Review suggestions</button>
-          </form>
-        </details>
       </div>
     </dialog>
 
@@ -114,10 +120,10 @@
     </template>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js"></script>
-    <script src="workflow.js"></script>
-    <script src="granola.js"></script>
-    <script src="app.js"></script>
-    <script src="suggestions.js"></script>
-    <script src="workspace.js"></script>
+    <script src="workflow.js?v=20261202-slack-posts"></script>
+    <script src="granola.js?v=20261202-slack-posts"></script>
+    <script src="app.js?v=20261202-slack-posts"></script>
+    <script src="suggestions.js?v=20261202-slack-posts"></script>
+    <script src="workspace.js?v=20261202-slack-posts"></script>
   </body>
 </html>

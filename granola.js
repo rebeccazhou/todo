@@ -55,7 +55,35 @@
     }
     return actions;
   }
-  const api = { normalize, matchTask, extractActions, safeUrl };
+  function guessCategory(item, categories, tasks = []) {
+    const active = categories.filter(category => !category.archived);
+    if (!active.length) return '';
+    const context = normalize(`${item.meetingTitle || ''} ${item.text || ''}`);
+    const contextWords = words(context);
+    const personal = /\b(dentist|doctor|appointment|passport|vacation|hotel|flight|birthday|insurance|taxes)\b/;
+    const cooking = /\b(recipe|cook|cooking|dinner|ingredients|meal)\b/;
+    return active.map((category, order) => {
+      const name = normalize(category.label);
+      let score = name && ` ${context} `.includes(` ${name} `) ? 12 : 0;
+      if (name === 'personal' && personal.test(context)) score += 7;
+      if (name === 'cooking' && cooking.test(context)) score += 7;
+      const examples = tasks.filter(task => task.category === category.id);
+      let similarity = 0;
+      for (const task of examples) {
+        const sample = words(task.text);
+        const common = [...sample].filter(word => contextWords.has(word)).length;
+        if (common >= 2) similarity = Math.max(similarity, 6 * common / Math.max(sample.size, 1));
+      }
+      score += similarity;
+      return { id: category.id, score, examples: examples.length, order };
+    }).sort((a, b) => b.score - a.score || b.examples - a.examples || a.order - b.order)[0].id;
+  }
+  const SYNC_INTERVAL = 60 * 60 * 1000;
+  const SYNC_RETRY = 15 * 60 * 1000;
+  function syncDue({ enabled, ready, lastSuccess = 0, lastAttempt = 0, now = Date.now() }) {
+    return Boolean(enabled && ready && now - lastSuccess >= SYNC_INTERVAL && now - lastAttempt >= SYNC_RETRY);
+  }
+  const api = { normalize, matchTask, extractActions, safeUrl, guessCategory, syncDue, SYNC_INTERVAL };
   root.GranolaSuggestions = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

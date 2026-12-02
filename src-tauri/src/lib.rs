@@ -41,6 +41,11 @@ async fn install_update_if_available<R: tauri::Runtime>(app: tauri::AppHandle<R>
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            granola_credentials::granola_key_load,
+            granola_credentials::granola_key_save,
+            granola_credentials::granola_key_clear,
+        ])
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -68,3 +73,4 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+mod granola_credentials;

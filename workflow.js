@@ -51,7 +51,28 @@
       return url.href;
     } catch { return null; }
   }
-  const api = { STATUSES, sort, mondayStart, weekKey, safeURL, isCompletionArchived };
+  function linkSource(value) {
+    const safe = safeURL(value);
+    if (!safe) return 'Link';
+    const url = new URL(safe);
+    const host = url.hostname.toLowerCase();
+    const domain = name => host === name || host.endsWith(`.${name}`);
+    if (domain('granola.ai')) return 'Granola';
+    if (domain('slack.com')) return 'Slack';
+    if (host === 'docs.google.com') {
+      if (url.pathname.startsWith('/spreadsheets/')) return 'Sheet';
+      if (url.pathname.startsWith('/presentation/')) return 'Slides';
+      if (url.pathname.startsWith('/forms/')) return 'Form';
+      return 'Doc';
+    }
+    if (host === 'drive.google.com') return 'Drive';
+    if (domain('notion.so') || domain('notion.site')) return 'Notion';
+    if (domain('figma.com')) return 'Figma';
+    if (/\.pdf$/i.test(url.pathname)) return 'PDF';
+    if (/\.docx?$/i.test(url.pathname)) return 'Doc';
+    return host.replace(/^www\./, '');
+  }
+  const api = { STATUSES, sort, mondayStart, weekKey, safeURL, isCompletionArchived, linkSource };
   if (typeof module !== 'undefined') module.exports = api;
   else root.TodoWorkflow = api;
 })(globalThis);

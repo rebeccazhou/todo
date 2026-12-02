@@ -330,7 +330,7 @@ body:not(.auth-pending) .auth-gate {
   overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  padding: 120px 24px 78px 0;
+  padding: 120px 40px 78px 0;
 }
 
 .app-shell.is-rail-collapsed .task-pane {
@@ -440,7 +440,7 @@ select {
 .task {
   position: relative;
   display: grid;
-  grid-template-columns: var(--circle-size) minmax(0, 408px);
+  grid-template-columns: var(--circle-size) minmax(0, 1fr);
   align-items: start;
   column-gap: var(--task-column-gap);
   min-height: var(--task-row-height);
@@ -530,7 +530,8 @@ select {
 }
 
 .task-title {
-  width: 408px;
+  width: 100%;
+  min-width: 0;
   min-height: var(--field-height);
   margin: -4px 0 0;
   border: 0;
@@ -562,7 +563,8 @@ select {
 }
 
 .draft-input {
-  width: 408px;
+  width: 100%;
+  min-width: 0;
   min-height: var(--field-height);
   margin: -4px 0 0;
   border: 0;
@@ -686,25 +688,53 @@ select {
   .category-setting { grid-template-columns: minmax(0, 1fr) 56px 92px; gap: 8px; }
 }
 
-.suggestions-toggle { margin-top: 18px; padding: 0; border: 0; background: transparent; color: var(--muted-strong); font-size: 15px; cursor: pointer; }
-.suggestions-toggle:hover { color: var(--text); }
-.suggestions-dialog { width: min(760px, calc(100vw - 32px)); }
-.suggestions-status, .suggestions-empty { font-size: 14px; line-height: 1.5; color: var(--muted-strong); }
-.suggestion-card { padding: 20px 0; border-bottom: 1px solid var(--done-dot); }
-.suggestion-text { width: 100%; min-height: 54px; padding: 0; color: var(--text); background: transparent; border: 0; resize: vertical; font-size: 20px; line-height: 1.4; }
-.suggestion-source { display: inline-block; color: var(--muted-strong); font-size: 13px; margin-top: 8px; }
-.suggestion-evidence { font-size: 12px; line-height: 1.4; color: var(--muted-strong); margin: 8px 0; }
-.suggestion-match { font-size: 13px; line-height: 1.5; padding: 10px 12px; background: var(--field); margin: 10px 0; }
-.suggestion-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-.suggestion-controls select { max-width: 100%; font-size: 13px; height: 32px; }
-.suggestion-controls button, .granola-connect button { border: 1px solid var(--done-dot); background: var(--field); padding: 8px 12px; font-size: 13px; cursor: pointer; border-radius: 6px; }
-.suggestion-controls button:disabled { opacity: .5; cursor: default; }
-.granola-connect { padding-top: 22px; font-size: 14px; line-height: 1.5; }
-.granola-connect summary { cursor: pointer; }
-.granola-connect p { color: var(--muted-strong); }
-.granola-connect label { display: grid; gap: 7px; margin: 14px 0; font-size: 13px; }
-.granola-connect input, .granola-connect textarea { width: 100%; font-size: 15px; border: 1px solid var(--done-dot); padding: 8px; height: auto; background: var(--field); color: var(--text); border-radius: 6px; }
-.suggestions-dialog :focus-visible, .suggestions-toggle:focus-visible { outline: 2px solid var(--line); outline-offset: 3px; }
+/* Granola review uses the same quiet typography as the task list. */
+.granola-inbox[hidden], .content[hidden], .inbox-dot[hidden] { display: none; }
+.granola-tab { margin-top: 8px; align-items: center; }
+.inbox-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--weather-accent-deep); margin-left: 3px; flex-shrink: 0; }
+.granola-inbox { display: flex; flex-direction: column; min-height: calc(100dvh - 194px); padding-top: 24px; }
+#suggestionsList { max-width: 900px; }
+@media (min-width: 761px) {
+  .task-pane:has(> .granola-inbox:not([hidden])) { padding-right: 40px; padding-bottom: 34px; }
+}
+.inbox-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; font-size: 14px; }
+.inbox-filters { display: flex; gap: 22px; }
+.inbox-filters button { background: none; border: 0; padding: 0 0 8px; color: var(--muted-strong); font: inherit; cursor: pointer; border-bottom: 1px solid transparent; }
+.inbox-filters button[aria-pressed="true"] { color: var(--text); border-color: var(--text); }
+.inbox-filters span { margin-left: 4px; }
+.inbox-sync-state { color: var(--muted-strong); font-size: 12px; line-height: 1.5; margin: 14px 0 0; }
+.suggestions-status { font-size: 13px; line-height: 1.5; color: var(--muted-strong); margin: 10px 0; }
+.suggestions-status:empty { display: none; }
+.inbox-empty { padding: 48px 0 60px; color: var(--muted-strong); font-size: 14px; line-height: 1.5; }
+.inbox-empty p { margin: 0 0 10px; }
+.inbox-empty .inbox-empty-title { font-size: 25px; color: var(--text); }
+.suggestion-card { padding: 28px 0; border-bottom: 1px solid var(--done-dot); }
+.suggestion-metadata { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted-strong); line-height: 1.5; margin-bottom: 10px; }
+.suggestion-source { color: inherit; text-decoration: none; }
+.suggestion-source:hover { text-decoration: underline; }
+.suggestion-text { width: 100%; min-height: 38px; padding: 0; color: var(--text); background: transparent; border: 0; resize: none; font-size: var(--app-font-size); line-height: 1.25; }
+.suggestion-reviewed-title { font-size: 22px; line-height: 1.4; margin: 0; color: var(--muted-strong); }
+.suggestion-match { font-size: 12px; line-height: 1.5; color: var(--muted-strong); margin: 8px 0; }
+.suggestion-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; font-size: 13px; }
+.suggestion-controls select { max-width: 100%; min-width: 0; font: inherit; height: 32px; appearance: auto; color: var(--muted-strong); border: 0; border-radius: 5px; padding: 0 7px; background: var(--field); }
+.suggestion-accept { border: 1px solid var(--done-dot); background: var(--text); color: var(--bg); padding: 7px 14px; font: inherit; cursor: pointer; border-radius: 5px; }
+.suggestion-accept:disabled { color: var(--muted-strong); background: var(--field); cursor: default; }
+.suggestion-controls .quiet-button { padding: 6px; }
+.suggestion-outcome { font-size: 12px; color: var(--muted-strong); }
+.granola-tools { position: relative; z-index: 11; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px 24px; margin-top: auto; padding-top: 32px; }
+.granola-connect { min-width: 0; max-width: 100%; font-size: 13px; line-height: 1.6; }
+.granola-connect[open] { flex-basis: 100%; }
+.granola-connect summary { display: block; list-style: none; cursor: pointer; color: var(--muted-strong); width: fit-content; padding: 6px 0; font-size: 12px; line-height: 1.5; text-decoration: none; margin-left: auto; }
+.granola-connect summary::-webkit-details-marker { display: none; }
+.granola-connect summary:hover, .granola-connect[open] > summary { color: var(--text); }
+.granola-connect[open] > :not(summary) { max-width: 620px; margin-left: auto; }
+.granola-connect p { color: var(--muted-strong); max-width: 620px; }
+.granola-connect label { display: grid; gap: 7px; margin: 14px 0; max-width: 620px; }
+.granola-connect input, .granola-connect textarea { width: 100%; min-width: 0; font-size: 14px; border: 1px solid var(--done-dot); padding: 8px; height: auto; background: var(--field); color: var(--text); border-radius: 5px; }
+.granola-connect button { border: 1px solid var(--done-dot); background: var(--field); padding: 8px 12px; font-size: 13px; cursor: pointer; border-radius: 5px; }
+.inbox-key-actions { display: flex; gap: 10px; }
+.granola-connect .inbox-auto-sync { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
+.inbox-auto-sync input { width: 15px; height: 15px; padding: 0; }
 
 /* Collaboration: the original type scale, columns and row rhythm remain authoritative. */
 .pane-header { position: relative; }
@@ -726,7 +756,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 .task-more { right: -22px; }
 .private-mark { font-size: 18px; }
 .attention-dot { color: var(--attention-color); font-size: 22px; line-height: .7; }
-.discussion-link { color: inherit; text-decoration: none; }
+.discussion-link { color: inherit; }
+.slack-unread { display: inline; margin-left: .6em; font-size: .35em; line-height: 1; vertical-align: middle; color: var(--muted-strong); }
+.suggestion-controls .detail-choice-group { display: inline-flex; flex-wrap: nowrap; }
 .task-details { grid-column: 2; font-size: 14px; line-height: 1.5; margin-top: 18px; padding: 16px 0 4px; display: grid; gap: 16px; border-top: 1px solid var(--done-dot); color: var(--text); cursor: default; }
 .detail-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 24px; }
 .detail-field { display: grid; gap: 4px; font-size: 13px; }
@@ -803,3 +835,58 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 .board-task-details > h2 { font-size: 22px; font-weight: 400; margin: 0 0 12px; }
 
 .archive-section { margin-top: 50px; }
+
+/* Task details reveal only the few everyday controls at first. */
+.task-details { width: 100%; min-width: 0; max-width: none; gap: 20px; padding-top: 18px; }
+.detail-quick-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--muted-strong); font-size: 13px; }
+.detail-quick-controls .detail-field { display: block; position: relative; }
+.detail-quick-controls .detail-field > span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+.detail-quick-controls .detail-field select, .detail-quick-controls .detail-field input { height: 30px; width: auto; max-width: 100%; border: 0; font-size: 13px; background: var(--field); color: var(--muted-strong); border-radius: 5px; padding: 0 7px; }
+.detail-notes { font-size: 16px; line-height: 1.6; border: 0; resize: none; min-height: 30px; }
+.detail-notes::placeholder { color: var(--muted-strong); }
+.supporting-links { font-size: 13px; }
+.supporting-link .quiet-button { opacity: 0; }
+.supporting-link:hover .quiet-button, .supporting-link:focus-within .quiet-button { opacity: 1; }
+.task-more-options { font-size: 12px; color: var(--muted-strong); }
+.task-more-options > summary { cursor: pointer; width: fit-content; }
+.task-secondary-options { display: grid; gap: 18px; padding-top: 20px; }
+@media (hover: none) { .supporting-link .quiet-button { opacity: 1; } }
+@media (max-width: 760px) {
+ .granola-inbox { min-height: 0; padding-top: 15px; }
+ .suggestion-text { font-size: 23px; }
+ .suggestion-controls { gap: 10px; }
+ .detail-quick-controls { gap: 8px; }
+}
+
+/* Task names open details; optional actions stay off the resting row. */
+.task-name { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+.task-meta:empty { display: none; }
+.task-details { border-top: 0; margin-top: 8px; padding-top: 8px; gap: 14px; }
+.task-details .supporting-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; }
+.task-details .supporting-link { gap: 8px; }
+.task-title-wrap:has(.task-name) .task-title-display { pointer-events: none; }
+.task-title-wrap:has(.task-name) .task-title { position: relative; opacity: 1; pointer-events: auto; }
+.task-title-wrap:has(.task-name) .task-title-display { display: none; }
+.workspace-dialog > .detail-field, .workspace-dialog > .discussion-actions, .workspace-dialog > .dialog-actions { margin-top: 20px; }
+
+.task-action-link { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; font-size: 13px; }
+
+/* Small option sets are directly selectable without dropdown chrome. */
+.detail-quick-controls { gap: 10px 20px; }
+.detail-choice-group { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; flex-wrap: wrap; }
+.detail-choice { border: 0; background: transparent; color: var(--muted-strong); font: inherit; padding: 5px 6px; border-radius: 4px; line-height: 1.4; cursor: pointer; }
+.detail-choice[aria-checked="true"] { background: var(--field); color: var(--text); }
+.detail-choice:hover:not(:disabled) { color: var(--text); }
+.detail-choice:disabled { cursor: default; }
+.detail-choice-group[aria-busy="true"] .detail-choice { opacity: .55; }
+.detail-choice-group.is-single .detail-choice { padding-left: 0; padding-right: 0; background: transparent; }
+@media (max-width: 760px) { .detail-quick-controls { gap: 8px 14px; } }
+
+/* Keep task metadata on one line whenever the pane has room. */
+.task-details { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.task-details > .detail-quick-controls, .task-details > .supporting-links { display: contents; }
+.task-details > .detail-notes, .task-details > .attention-request { flex: 0 0 100%; order: 1; }
+.task-details .supporting-link { font-size: 13px; }
+.task-details > .detail-quick-controls > .quiet-button, .task-details > .supporting-links > .quiet-button { font-size: 13px; }
+.board-task-details > h2 > button { color: inherit; font: inherit; }
+@media (max-width: 1100px) { .task-details { column-gap: 8px; } }
