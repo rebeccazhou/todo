@@ -718,7 +718,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 .sort-control summary::-webkit-details-marker { display: none; }
 .sort-menu { position: absolute; right: 0; top: 28px; z-index: 12; display: grid; gap: 14px; min-width: 160px; padding: 18px; background: var(--bg); box-shadow: 0 3px 24px #0002; }
 .task .status-dot { width: var(--circle-size); height: var(--circle-size); margin: 2px 0 0; border: 0; border-radius: 50%; background: var(--status-color); padding: 0; cursor: pointer; }
-.task.is-complete .status-dot { background: var(--status-color); }
+.task.is-complete .status-dot { background: var(--status-color); opacity: .55; }
 .task-meta { display: flex; align-items: center; gap: 10px; grid-column: 2; font-size: 12px; color: var(--muted-strong); line-height: 1.5; }
 .task-meta:has(> .task-more:only-child) { height: 0; }
 .task-more { position: absolute; right: 0; top: 1px; opacity: 0; font-size: 20px; }
@@ -768,7 +768,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 @media (prefers-reduced-motion: reduce) {
  .task > .task-title, .task > .task-title-wrap, .task .status-dot, .status-menu { transition: none; }
 }
-.owner-superscript { font-size: 11px; line-height: 0; vertical-align: super; margin-right: 5px; color: var(--muted-strong); font-weight: 400; letter-spacing: .04em; }
+.owner-superscript { font-size: 11px; line-height: 0; vertical-align: super; margin-right: 5px; color: inherit; font-weight: 400; letter-spacing: .04em; }
 .task-title-wrap { position: relative; min-width: 0; width: 100%; }
 .task-title-display { width: 100%; margin: -4px 0 0; min-height: var(--field-height); font-size: var(--app-font-size); line-height: var(--app-line-height); white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-title-wrap:not(:focus-within) .task-title { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
