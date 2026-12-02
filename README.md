@@ -125,7 +125,7 @@ Run `npm run preview`, then open [localhost:1421](http://127.0.0.1:1421). It use
 
 ## EA guide
 
-The shareable onboarding handbook is at https://rebeccazhou.github.io/todo/guide.html and is linked from Workspace settings. It uses fictional browser-only practice tasks, explains ownership and approvals, and includes a first-day checklist and print layout. It never connects to workspace data.
+The shareable onboarding handbook is at https://rebeccazhou.github.io/todo/guide.html and is linked from Workspace settings. It presents account access, ownership, approvals, weekly planning, and task details as complete instructions in reading order, with an interactive example task and a print layout. It never connects to workspace data.
 
 The task pane fills the available window width; board columns expand with it while the category rail and list typography retain their original sizing.
 

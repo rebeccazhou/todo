@@ -3,11 +3,11 @@
   const statuses = TodoWorkflow.STATUSES;
   const keys = Object.keys(statuses);
   const meanings = {
-    backlog: 'Captured, but not yet ready to start.',
-    todo: 'Ready for the next action.',
-    progress: 'You are actively working on it.',
-    waiting: 'Paused for a response or dependency.',
-    complete: 'Finished. The task row dims to get out of the way.',
+    backlog: 'Gray (Backlog) means the task is recorded but not ready to start.',
+    todo: 'Blue (To Do) means the task is ready to start.',
+    progress: 'Yellow (In Progress) means you are actively working on the task.',
+    waiting: 'Purple (Waiting) means the task is waiting for a response or another step to be completed.',
+    complete: 'Green (Complete) means the task is finished.',
   };
   let current = 'progress';
   let view = 'list';
@@ -36,7 +36,7 @@
     dot.style.background = statuses[key].color;
     dot.setAttribute('aria-label', `${statuses[key].label}. Change practice task status`);
     menu.querySelectorAll('button').forEach(button => button.setAttribute('aria-checked', String(button.dataset.status === key)));
-    feedback.textContent = `${statuses[key].label} · ${meanings[key]}`;
+    feedback.textContent = `Practice task status: ${statuses[key].label}.`;
     renderBoard();
     if (focusCard) board.querySelector('.demo-card').focus({ preventScroll: true });
   }
@@ -50,12 +50,8 @@
     button.append(makeDot(key, 'swatch'));
     button.addEventListener('click', () => { setStatus(key); dot.focus({ preventScroll: true }); });
     menu.append(button);
-    const item = document.createElement('div');
-    const heading = document.createElement('h3');
-    heading.append(makeDot(key), document.createTextNode(statuses[key].label));
-    const description = document.createElement('p');
-    description.textContent = meanings[key];
-    item.append(heading, description);
+    const item = document.createElement('li');
+    item.append(makeDot(key), document.createTextNode(meanings[key]));
     document.querySelector('#status-reference').append(item);
   }
   dot.addEventListener('click', () => {
@@ -129,36 +125,8 @@
     document.querySelectorAll('[data-demo-view]').forEach(choice => choice.setAttribute('aria-pressed', String(choice.dataset.demoView === view)));
     document.querySelector('#demo-instruction').textContent = view === 'board'
       ? 'Drag the sample card to another column. With the card focused, Alt + left/right arrow works too. On a small screen, scroll the board sideways or switch to List.'
-      : 'The title slides aside to make room for the choices. Escape or a click outside closes them.';
+      : 'Click the dot, then select a color to change the status. The title slides aside while the choices are open. Press Escape or click outside to close them without changing the status.';
   }));
-  document.querySelectorAll('[data-scenario]').forEach(button => button.addEventListener('click', () => {
-    document.querySelectorAll('[data-scenario]').forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
-    document.querySelectorAll('[data-answer]').forEach(answer => { answer.hidden = answer.dataset.answer !== button.dataset.scenario; });
-  }));
-  const checks = [...document.querySelectorAll('[data-check]')];
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem('todo-ea-guide-progress-v1')) || {}; } catch { /* Storage is optional. */ }
-  function updateChecklist() {
-    document.querySelector('#checklist-progress').textContent = `${checks.filter(check => check.checked).length} of ${checks.length} checked`;
-  }
-  checks.forEach(check => {
-    check.checked = saved[check.dataset.check] === true;
-    check.addEventListener('change', () => {
-      updateChecklist();
-      try { localStorage.setItem('todo-ea-guide-progress-v1', JSON.stringify(Object.fromEntries(checks.map(item => [item.dataset.check, item.checked])))); } catch { /* Still usable without storage. */ }
-    });
-  });
-  let printState;
-  window.addEventListener('beforeprint', () => {
-    if (printState) return;
-    printState = [...document.querySelectorAll('details')].map(detail => [detail, detail.open]);
-    printState.forEach(([detail]) => { detail.open = true; });
-  });
-  window.addEventListener('afterprint', () => {
-    printState?.forEach(([detail, open]) => { detail.open = open; });
-    printState = undefined;
-  });
   document.querySelector('#print-guide').addEventListener('click', () => window.print());
-  updateChecklist();
   setStatus(current);
 })();

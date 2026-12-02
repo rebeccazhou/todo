@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="A practical guide to using To Do as Rebecca’s executive assistant. Learn the workflow and practice with sample tasks.">
+  <meta name="description" content="Instructions for Rebecca’s executive assistant: account access, task ownership, approvals, weekly planning, and task details.">
   <title>To Do · EA guide</title>
   <link rel="icon" href="app-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="guide.css">
@@ -11,48 +11,36 @@
   <script src="guide.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#start">Skip to the guide</a>
+  <a class="skip-link" href="#start">Skip to the instructions</a>
   <header class="site-header">
-    <a class="wordmark" href="#top"><span class="brand-dot" aria-hidden="true"></span>To Do <span class="secondary">/ EA guide</span></a>
-    <a href="./" class="app-link">Open To Do</a>
+    <a class="wordmark" href="#top"><span class="brand-dot" aria-hidden="true"></span>To Do</a>
+    <a href="./">Open To Do</a>
   </header>
   <main id="top">
-    <section class="intro" aria-labelledby="guide-title">
-      <p class="eyebrow">Working with Rebecca</p>
-      <h1 id="guide-title">Keep the work moving.</h1>
-      <p class="lede">Capture the task. Own the next step. Bring Rebecca in when a decision is needed.</p>
-      <p class="intro-note">Start with the essentials, then try the practice task below. This guide uses fictional examples and never reads or changes your workspace.</p>
-      <nav class="section-nav" aria-label="Guide sections">
-        <a href="#start">Get started</a><a href="#practice">Try the controls</a><a href="#working-together">Work together</a><a href="#weekly">Plan the week</a><a href="#reference">Reference</a>
-      </nav>
-    </section>
+    <h1>Using To Do as Rebecca’s EA</h1>
+    <nav class="section-nav" aria-label="Guide sections">
+      <a href="#start">Account access and new tasks</a>
+      <a href="#practice">Task status</a>
+      <a href="#working-together">Ownership and approvals</a>
+      <a href="#weekly">Weekly planning and archive</a>
+      <a href="#reference">Task details and settings</a>
+    </nav>
 
     <section id="start" class="chapter" aria-labelledby="start-title">
-      <div class="section-intro"><p class="eyebrow">Your first session</p><h2 id="start-title">A few minutes to get oriented.</h2></div>
-      <div class="two-column">
-        <ol class="steps">
-          <li><h3>Join with your own account.</h3><p>Open Rebecca’s invitation link and use the exact email address she invited. Choose <strong>Create an account</strong> if needed. If email confirmation is required, confirm it, then return to the invitation link and sign in.</p><p class="small">Invitations expire after seven days and work once. If you see “No workspace access,” ask for a fresh invitation. You are joining Rebecca’s workspace; you don’t need to create a separate one.</p></li>
-          <li><h3>Start in Mine.</h3><p><strong>Mine</strong> shows your tasks. <strong>Rebecca</strong> shows her tasks that are shared with you. <strong>All</strong> combines everything you can access. In All view, <sup>RZ</sup> means Rebecca and <sup>EA</sup> means the assistant.</p></li>
-          <li><h3>Choose a category, then add a task.</h3><p>Click the blank task line below the tasks in <strong>This Week</strong> or <strong>Next Week</strong>, type a clear next action, and press <kbd>Enter</kbd>. Only a name is needed. Choose a specific category for quick-add; the all-category This Week view is an overview.</p></li>
-          <li><h3>Open the details when you need them.</h3><p>Hover over a task and choose <strong>···</strong>. On touchscreens, the dots are visible. Details hold weekly focus, due date, category, visibility, notes, links, attention requests, and activity.</p></li>
-        </ol>
-        <aside class="first-day" aria-labelledby="checklist-title">
-          <h3 id="checklist-title">First-day checklist</h3>
-          <p class="small" id="checklist-progress" role="status">0 of 4 checked</p>
-          <label><input type="checkbox" data-check="account"><span>I joined the shared workspace with my own login.</span></label>
-          <label><input type="checkbox" data-check="views"><span>I can tell Mine, Rebecca, and All apart.</span></label>
-          <label><input type="checkbox" data-check="practice"><span>I tried the status and board controls below.</span></label>
-          <label><input type="checkbox" data-check="approvals"><span>I understand when Rebecca’s approval is needed.</span></label>
-          <p class="small">Your checklist stays in this browser. It doesn’t change account access or tasks.</p>
-        </aside>
-      </div>
-      <p class="note">Rebecca’s existing tasks started private. An empty Rebecca view can simply mean she hasn’t shared tasks yet. Ask her to share the relevant work; don’t create duplicate copies.</p>
+      <h2 id="start-title">Account access and creating tasks</h2>
+      <ol class="steps">
+        <li><p>Open Rebecca’s invitation link and sign in with the exact email address she invited. If you need an account, choose <strong>Create an account</strong>. If email confirmation is required, confirm your email, then return to the invitation link and sign in. Invitations expire after seven days and work once. If you see “No workspace access,” ask Rebecca for a fresh invitation; you are joining her workspace rather than creating a separate one.</p></li>
+        <li><p>Choose <strong>Mine</strong> to see your tasks, <strong>Rebecca</strong> to see her tasks that are shared with you, or <strong>All</strong> to see everything you can access. In All view, the superscript <sup>RZ</sup> identifies Rebecca as the task’s owner and <sup>EA</sup> identifies the assistant. If Rebecca’s view is empty, ask her to share the relevant tasks before creating copies of them.</p></li>
+        <li><p>To add a task, select its owner’s view and a specific category, click the blank task line under <strong>This Week</strong> or <strong>Next Week</strong>, type the task name, and press <kbd>Enter</kbd>. The all-category This Week view is an overview; select a category to use quick-add. The approval rules for tasks you create for Rebecca are explained below.</p></li>
+        <li><p>To edit more than the task name or status, hover over the task and choose <strong>···</strong> to open its details. On touchscreens, this control is always visible.</p></li>
+      </ol>
     </section>
 
     <section id="practice" class="chapter" aria-labelledby="practice-title">
-      <div class="section-intro"><p class="eyebrow">A safe place to try it</p><h2 id="practice-title">One task. Five possible states.</h2><p>Click the dot to reveal the colors, then choose one. Selecting green completes the task and dims the row. Completed tasks stay in their list section or board for 14 days, then move into the collapsed Archive. Open Archive to view one or choose another status to reopen it. Click the completed dot and choose another state to reopen it.</p></div>
+      <h2 id="practice-title">Changing task status</h2>
+      <p>You can try the status controls here with a fictional task. This example does not read or change your workspace.</p>
       <div class="practice" aria-label="Practice task, no workspace changes">
-        <div class="practice-bar"><span>Practice task · sample data</span><div class="view-switch" role="group" aria-label="Practice view"><button type="button" data-demo-view="list" aria-pressed="true">List</button><button type="button" data-demo-view="board" aria-pressed="false">Board</button></div></div>
+        <div class="practice-bar"><span>Example task</span><div class="view-switch" role="group" aria-label="Practice view"><button type="button" data-demo-view="list" aria-pressed="true">List</button><button type="button" data-demo-view="board" aria-pressed="false">Board</button></div></div>
         <div id="demo-list" class="demo-list">
           <div class="demo-row" id="demo-row">
             <button type="button" id="demo-dot" class="demo-dot" aria-label="Change practice task status" aria-haspopup="menu" aria-expanded="false"></button>
@@ -61,50 +49,61 @@
           </div>
         </div>
         <div id="demo-board" class="demo-board" aria-label="Practice board" hidden></div>
-        <p id="demo-feedback" class="demo-feedback" role="status">In Progress · You are actively working on it.</p>
-        <p id="demo-instruction" class="small">The title slides aside to make room for the choices. Escape or a click outside closes them.</p>
+        <p id="demo-feedback" class="demo-feedback" role="status">Practice task status: In Progress.</p>
+        <p id="demo-instruction">Click the dot, then select a color to change the status. The title slides aside while the choices are open. Press Escape or click outside to close them without changing the status.</p>
       </div>
-      <div id="status-reference" class="status-reference" aria-label="Status colors"></div>
-      <p class="note"><strong>Status, weekly focus, and due date are separate.</strong> A dot tells you where work stands. Use the Weekly focus field to put work in This Week, Next Week, or the unscheduled Backlog. A due date is an optional actual deadline.</p>
+      <ul id="status-reference" class="status-reference" aria-label="Status colors"></ul>
     </section>
 
     <section id="working-together" class="chapter" aria-labelledby="together-title">
-      <div class="section-intro"><p class="eyebrow">Ownership and decisions</p><h2 id="together-title">Help Rebecca without adding commitments for her.</h2><p>Each task has one accountable owner. Choose the situation below to see the right workflow.</p></div>
-      <div class="scenario-buttons" role="group" aria-label="Choose a workflow scenario">
-        <button type="button" data-scenario="mine" aria-pressed="true">My own task</button><button type="button" data-scenario="backlog" aria-pressed="false">An idea for Rebecca</button><button type="button" data-scenario="focus" aria-pressed="false">Rebecca’s weekly list</button><button type="button" data-scenario="reschedule" aria-pressed="false">Reschedule her task</button><button type="button" data-scenario="attention" aria-pressed="false">I need a decision</button>
-      </div>
-      <div class="scenario-answer" aria-live="polite" aria-atomic="true">
-        <article data-answer="mine"><p class="rule-label">No approval required</p><h3>Create and manage your own work.</h3><p>Choose Mine and the relevant category, then add the task under the week you intend to work on it. You can update your status, notes, links, category, deadline, and weekly focus.</p></article>
-        <article data-answer="backlog" hidden><p class="rule-label">No approval required</p><h3>Capture it without committing Rebecca’s week.</h3><p>Switch to Rebecca, choose a category, and open Backlog. If it is hidden, open the small ↕ sort control and choose Backlog. Add the task there. It becomes accepted, unscheduled work for her to consider later.</p></article>
-        <article data-answer="focus" hidden><p class="rule-label">Rebecca’s approval required</p><h3>Propose a weekly commitment.</h3><p>Switch to Rebecca before creating the task. Add it under This Week or Next Week in the relevant category. It appears in Awaiting approval for you and in Rebecca’s Inbox. It becomes active after she accepts it.</p><p class="small">Rebecca can accept it into either week, put it in Backlog, delegate it, or dismiss it. Pending new tasks cannot be activated by moving a board card.</p></article>
-        <article data-answer="reschedule" hidden><p class="rule-label">Rebecca’s approval required</p><h3>Suggest the change; keep the current commitment intact.</h3><p>In Rebecca’s view, open the task’s details and choose a new Weekly focus. This creates a proposal. The current schedule stays in place until she approves. The same rule applies when preparing her Monday Review decisions.</p></article>
-        <article data-answer="attention" hidden><p class="rule-label">No approval required</p><h3>Keep ownership. Ask for the missing input.</h3><p>Open an accepted shared task’s details and choose Request attention. Select Rebecca and write a specific question, such as “Which of these three hotels should I book?” Save it. The pink flag surfaces the task in her Needs Attention section.</p><p class="small">The owner and status stay unchanged. Use Waiting when an outside dependency is blocking progress; use Needs Attention when you need a person’s input. They can be used together. The recipient or requester can resolve the flag.</p></article>
-      </div>
-      <noscript><style>[data-answer][hidden]{display:block}</style></noscript>
-      <p class="note">Changing the owner of an existing task is Rebecca’s action. Ask her to reassign a handoff instead of duplicating the task. A delegated task moves into the recipient’s Backlog, keeping its ID and history.</p>
+      <h2 id="together-title">Task ownership and Rebecca’s approval</h2>
+      <p>Each task has one owner who is responsible for completing it. For your own work, choose Mine and add the task to the relevant category and week. You can update your own tasks without Rebecca’s approval.</p>
+      <p>If you want to record a task for Rebecca without adding it to her weekly commitments, switch to Rebecca, choose a category, and add it to Backlog. If Backlog is hidden, open the ↕ sort control and choose Backlog. A task added there is accepted but unscheduled.</p>
+      <p>If you want to add a task to Rebecca’s This Week or Next Week list, switch to Rebecca before creating it. Your new task appears in <strong>Awaiting approval</strong> for you and in her <strong>Inbox</strong>. Rebecca can accept it into either week, put it in Backlog, delegate it, or dismiss it. The task becomes active after she accepts it; moving a pending task on the board cannot bypass approval.</p>
+      <p>To suggest a different week for an existing task owned by Rebecca, open its details and change <strong>Weekly focus</strong>. This creates a proposal and leaves the current schedule in place until she approves it. This rule also applies when you propose which week to use for one of her Monday Review tasks.</p>
+      <p>Rebecca changes the owner of an existing task. For a handoff, ask her to reassign the original task rather than create a copy. Delegation moves it into the recipient’s Backlog and preserves its history.</p>
+      <p>When you need Rebecca’s input but are still responsible for the work, open an accepted shared task, choose <strong>Request attention</strong>, select Rebecca, and write the question you need answered—for example, “Which of these three hotels should I book?” Save the request. A pink flag brings the task into her <strong>Needs Attention</strong> section without changing its owner or status. Either the requester or recipient can resolve the flag. Use Waiting as well if the task is blocked while you wait for the answer.</p>
     </section>
 
     <section id="weekly" class="chapter" aria-labelledby="weekly-title">
-      <div class="section-intro"><p class="eyebrow">The weekly rhythm</p><h2 id="weekly-title">Make each commitment deliberate.</h2></div>
-      <div class="two-column rhythm">
-        <div><h3>At the start of the day</h3><ul><li>Open Mine and review This Week.</li><li>Check requests addressed to you in Needs Attention.</li><li>Keep status and notes current as you work.</li><li>Raise specific decisions for Rebecca without handing the entire task back.</li></ul></div>
-        <div><h3>On Monday</h3><ul><li>Next Week’s planned work becomes This Week.</li><li>Unfinished prior-week work goes to Monday Review.</li><li>Choose This Week, Next Week, Backlog, or Complete for each item.</li><li>Unreviewed items remain in the queue. They are not silently recommitted.</li></ul></div>
-      </div>
-      <p>Work in Backlog is accepted but unscheduled. Inbox contains decisions awaiting review. Keep those two ideas separate. A task can belong to This Week even when its actual due date is later.</p>
-      <p class="small">Monday Review appears only when needed and uses the workspace timezone. You manage your own queue. Changes you propose to Rebecca’s focus still need her approval.</p>
+      <h2 id="weekly-title">Weekly planning and the archive</h2>
+      <p><strong>Weekly focus</strong> determines whether a task belongs to This Week, Next Week, or the unscheduled Backlog. This is separate from its colored status dot and its optional due date. For example, changing a dot to gray does not remove a task from this week, and a task you plan to work on this week can have a later deadline.</p>
+      <p>At the start of the day, check your Mine view for This Week tasks and any requests addressed to you in Needs Attention. Use Awaiting approval to see proposals Rebecca has not yet decided on, and update your task status and notes as the work progresses.</p>
+      <p>On Monday, planned Next Week work becomes This Week, while unfinished work from the previous week goes to <strong>Monday Review</strong>. For each task in your queue, choose This Week, Next Week, Backlog, or Complete. Items you have not reviewed stay in the queue rather than being added to another week automatically. Monday Review appears only when needed and uses the workspace timezone. Proposed changes to Rebecca’s weekly focus still require her approval.</p>
+      <p>Selecting Complete dims the task and its assignment initials. Completed tasks remain in their list section or board column for 14 days after completion, then move into the collapsed <strong>Archive</strong>. Open Archive to view an older completion or choose another status to reopen it. Archiving retains the task’s notes, links, and activity.</p>
     </section>
 
     <section id="reference" class="chapter" aria-labelledby="reference-title">
-      <div class="section-intro"><p class="eyebrow">Keep this nearby</p><h2 id="reference-title">The details, when you need them.</h2></div>
-      <div class="reference-list">
-        <details><summary>Board view, sorting, and manual order</summary><div class="answer"><p>The discreet column icon switches to Board. Its five columns represent status. Drag a card between columns to change status; its owner, weekly focus, and deadline stay the same. You can filter by owner and weekly focus. Open the card for details.</p><p>In List, use ↕ for Manual, Status, Due date, Name, Recently added, or Recently updated. Sorting happens within weekly sections. Undated tasks sort last by due date. Manual restores your saved arrangement and enables list dragging. Your view and sort preferences are independent of Rebecca’s.</p><p class="small">Keyboard: use Enter or Space on a status dot, arrow keys within the choices, and Escape to close. With a board card focused, Alt + left/right arrow moves it between adjacent columns. Task details also provide a status field.</p></div></details>
-        <details><summary>Supporting links, notes, and activity</summary><div class="answer"><p>Every task can hold multiple supporting links, each with an editable label and URL. Open ···, choose Add link, and save the reference. A small link indicator appears only when a task has links.</p><p>Use notes for a concise brief: what is needed, useful context, and the next step. Activity in task details records meaningful changes and who made them. It is history, not a comment thread.</p></div></details>
-        <details><summary>Slack discussions and message shortcuts</summary><div class="answer"><p><strong>Slack automation still needs the one-time bot/channel setup.</strong> Until Rebecca confirms it is connected, create tasks in To Do and paste relevant Slack URLs into supporting links.</p><p>A task may have many supporting links and one separate canonical EA discussion link. For a shared task, Link existing conversation lets you paste the discussion URL. If one is linked, its discussion icon opens Slack directly. Keep conversations in Slack.</p><p>After setup, Start Slack conversation creates a discussion in the designated private channel. The Create To Do message shortcut opens an editable modal: review the name, owner, weekly focus, category, and notes before submitting. The source message becomes a supporting link, and the same approval rules apply.</p><p class="small">A Slack link does not grant access to its source channel. Add enough context in notes when another person cannot open the original. Attention flags do not automatically send Slack alerts.</p></div></details>
-        <details><summary>Private and shared tasks</summary><div class="answer"><p>New tasks default to Shared. Review Visibility in task details when adding sensitive context. Private tasks can be read only by their owner, including through All view and activity. You cannot see Rebecca’s private tasks.</p><p>A task must be explicitly shared before delegation or Slack use. Sharing also exposes the task’s notes, links, and history to workspace members. Workspace membership and category administration belong to Rebecca.</p></div></details>
-        <details><summary>Saving, refreshes, and conflicting edits</summary><div class="answer"><p>Most edits save when you leave the field. Link and attention dialogs have a Save button. Changes sync through the shared workspace; returning to the app refreshes shared changes.</p><p>If an error appears, use Retry and check your connection. If another device changed the same task, choose Review and select Keep latest or Use my edit for the fields shown. Resolve the notice rather than creating a replacement task.</p><p class="small">Avoid closing the app while it reports unsaved changes. Completing from the inline picker offers Undo for an accidental selection.</p></div></details>
-      </div>
+      <h2 id="reference-title">Task details and settings</h2>
+      <section class="reference-topic" aria-labelledby="board-title">
+        <h3 id="board-title">Board view and sorting</h3>
+        <p>Use the column icon to switch to Board. Its five columns represent status; drag a card between them to change its status while keeping its owner, weekly focus, and due date. Filter the board by owner and weekly focus, or open a card to edit its details.</p>
+        <p>In List, use ↕ to choose Manual, Status, Due date, Name, Recently added, or Recently updated. Sorting applies within each weekly section, and tasks without a due date sort last when sorting by due date. Manual restores your saved arrangement and enables list dragging. Your view and sorting preferences are independent of Rebecca’s.</p>
+        <p>For keyboard controls, press Enter or Space on a status dot, use the arrow keys to move between choices, and press Escape to close them. With a board card focused, Alt + left/right arrow moves it between adjacent columns. You can also change status in task details.</p>
+      </section>
+      <section class="reference-topic" aria-labelledby="notes-title">
+        <h3 id="notes-title">Notes, supporting links, and activity</h3>
+        <p>Use the notes field for the task’s brief, relevant context, and next step. To attach a reference, open ···, choose <strong>Add link</strong>, enter its label and URL, and save it. A task can hold multiple supporting links, and a link indicator appears when it has at least one.</p>
+        <p>Activity in task details records changes and who made them. Use Slack for discussion; the activity log does not support comments.</p>
+      </section>
+      <section class="reference-topic" aria-labelledby="slack-title">
+        <h3 id="slack-title">Slack discussions</h3>
+        <p>Slack automation still needs the bot and channel setup. Until Rebecca confirms it is connected, create tasks in To Do and paste relevant Slack URLs into supporting links.</p>
+        <p>A shared task can also have one separate EA discussion link. Choose <strong>Link existing conversation</strong> to attach the Slack thread used to discuss that task. Once linked, the discussion icon opens it directly. A link does not grant access to the source channel, so include enough context in the task’s notes for anyone who cannot open it.</p>
+        <p>After setup, <strong>Start Slack conversation</strong> creates a discussion in the designated private channel. The <strong>Create To Do</strong> message shortcut opens a form where you can review the name, owner, weekly focus, category, and notes before submitting. The source message becomes a supporting link, and the approval rules above still apply. Needs Attention flags do not automatically send Slack alerts.</p>
+      </section>
+      <section class="reference-topic" aria-labelledby="privacy-title">
+        <h3 id="privacy-title">Task visibility and workspace settings</h3>
+        <p>New tasks default to <strong>Shared</strong>. Before adding sensitive context, review Visibility in task details. A private task and its activity can be read only by its owner, including in All view. A task must be explicitly shared before delegation or Slack use; sharing exposes its notes, links, and history to workspace members.</p>
+        <p>Rebecca manages workspace membership and categories. Ask her to make changes to either through Workspace settings.</p>
+      </section>
+      <section class="reference-topic" aria-labelledby="saving-title">
+        <h3 id="saving-title">Saving changes and resolving conflicts</h3>
+        <p>Most edits save when you leave the field; link and attention dialogs have a Save button. Returning to the app refreshes changes from the shared workspace. If an error appears, check your connection and use Retry. Avoid closing the app while it reports unsaved changes.</p>
+        <p>If another device changed the same task, choose <strong>Review</strong> and select <strong>Keep latest</strong> or <strong>Use my edit</strong> for the fields shown. Resolve that notice rather than creating a replacement task. If you accidentally complete a task through the inline picker, use the Undo action that appears.</p>
+      </section>
     </section>
-    <footer class="guide-footer"><p>To Do is the source of truth for tasks. Slack is the place for discussion.</p><div><a href="./">Open To Do</a><button type="button" id="print-guide">Print / save PDF</button></div></footer>
+    <footer class="guide-footer"><a href="./">Open To Do</a><button type="button" id="print-guide">Print / save PDF</button></footer>
   </main>
 </body>
 </html>
