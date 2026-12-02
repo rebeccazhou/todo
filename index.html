@@ -14,7 +14,7 @@
           id="authLogin"
           type="text"
           autocomplete="username"
-          aria-label="Username"
+          aria-label="Email or username"
         />
         <input
           id="authPassword"
@@ -43,7 +43,7 @@
       </aside>
 
       <button id="themeToggle" class="theme-toggle" type="button" aria-label="Toggle dark mode"></button>
-      <button id="settingsToggle" class="settings-toggle" type="button" aria-label="Edit categories"></button>
+      <button id="settingsToggle" class="settings-toggle" type="button" aria-label="Workspace and categories"></button>
 
       <section class="task-pane" aria-live="polite">
         <header class="pane-header">
@@ -53,6 +53,7 @@
           </div>
         </header>
 
+        <button id="suggestionsToggle" class="suggestions-toggle" type="button">From Granola<span id="suggestionsCount"></span></button>
         <div id="content" class="content"></div>
       </section>
     </main>
@@ -72,12 +73,33 @@
       </div>
     </dialog>
 
+    <dialog id="suggestionsDialog" class="settings-dialog suggestions-dialog" aria-labelledby="suggestionsTitle">
+      <div class="settings-panel">
+        <header class="settings-header"><h2 id="suggestionsTitle">From your meetings</h2><button id="suggestionsClose" type="button" aria-label="Close suggestions">×</button></header>
+        <p class="settings-hint">Review action items before adding them. We check every category, Later, and completed tasks for matches.</p>
+        <p id="suggestionsStatus" class="suggestions-status" role="status"></p>
+        <div id="suggestionsList"></div>
+        <details class="granola-connect"><summary>Sync with Granola</summary>
+          <p>Use a personal API key from Granola → Settings → Connectors → API keys. Requires Granola Business or Enterprise. Your key is kept only while this app is open.</p>
+          <label>Your name in meeting notes (comma-separated aliases)<input id="granolaNames" placeholder="Rebecca, Rebecca Zhou" autocomplete="off" /></label>
+          <label>Granola personal API key<input id="granolaKey" type="password" autocomplete="off" /></label>
+          <button id="granolaSync" type="button">Check recent meetings</button>
+          <p>Checks 14 days of summaries for actions explicitly assigned to your name. Review full notes for anything omitted.</p>
+        </details>
+        <details class="granola-connect"><summary>Paste action items</summary>
+          <form id="granolaImport">
+            <label>Meeting title<input id="granolaMeetingTitle" placeholder="Weekly team meeting" /></label>
+            <label>Granola note link (optional)<input id="granolaMeetingUrl" type="url" placeholder="https://notes.granola.ai/…" /></label>
+            <label>Your action items, one per line<textarea id="granolaPaste" rows="5" required placeholder="Paste only items assigned to you"></textarea></label>
+            <button type="submit">Review suggestions</button>
+          </form>
+        </details>
+      </div>
+    </dialog>
+
     <template id="taskTemplate">
       <article class="task">
-        <label class="task-check">
-          <input type="checkbox" />
-          <span class="checkmark" aria-hidden="true"></span>
-        </label>
+        <button class="task-check status-dot" type="button"></button>
         <textarea class="task-title" rows="1" aria-label="Todo"></textarea>
       </article>
     </template>
@@ -91,7 +113,11 @@
       </article>
     </template>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js"></script>
+    <script src="workflow.js"></script>
+    <script src="granola.js"></script>
     <script src="app.js"></script>
+    <script src="suggestions.js"></script>
+    <script src="workspace.js"></script>
   </body>
 </html>

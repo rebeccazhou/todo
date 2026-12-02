@@ -1,0 +1,800 @@
+/* Workspace behavior extends the original list without replacing its layout. */
+const TASK_FIELDS = ['text', 'category', 'period', 'owner_id', 'status', 'visibility', 'due_date', 'notes', 'supporting_links', 'discussion_url', 'sort_order'];
+let saving = null;
+let saveRequested = false;
+let toastTimer;
+let sessionGeneration = 0;
+let closeStatusPicker = null;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function button(text, label, action, className = 'quiet-button') {
+  const node = el('button', className, text);
+  node.type = 'button';
+  node.setAttribute('aria-label', label);
+  node.title = label;
+  node.addEventListener('click', action);
+  return node;
+}
+function isWorkspaceOwner() { return state.members.some(m => m.user_id === state.user?.id && m.role === 'owner'); }
+function memberName(id) { return state.members.find(m => m.user_id === id)?.display_name || 'Former member'; }
+function selectedOwner() {
+  return state.preferences.ownerFilter && !['mine', 'all'].includes(state.preferences.ownerFilter)
+    ? state.preferences.ownerFilter : state.user?.id;
+}
+function matchesOwner(task) {
+  return state.preferences.ownerFilter === 'all' || task.owner_id === selectedOwner();
+}
+function sortTasks(tasks) { return TodoWorkflow.sort(tasks, state.preferences.sortBy, state.preferences.sortDesc); }
+function taskFromDatabase(row) {
+  return normalizeTask({ ...row, completedAt: row.completed_at, createdAt: row.created_at, sortOrder: row.sort_order });
+}
+function taskPayload(task) {
+  return Object.fromEntries(TASK_FIELDS.map(k => [k, k === 'sort_order' ? task.sortOrder : task[k] ?? null]));
+}
+function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function saveTasks() {
+  // Manual order is persisted independently of the chosen display sort.
+  state.tasks.forEach((task, index) => { task.sortOrder = index; });
+  saveRequested = true;
+  queueRemoteSave();
+}
+function queueRemoteSave() {
+  clearTimeout(state.syncTimer);
+  state.syncTimer = setTimeout(() => { state.syncTimer = null; flushRemoteTasks(); }, 350);
+}
+async function rpc(name, args) {
+  const { data, error } = await supabaseClient.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+async function flushRemoteTasks() {
+  if (!state.workspace || !state.user) return;
+  if (saving) { saveRequested = true; return saving; }
+  clearTimeout(state.syncTimer);
+  state.syncTimer = null;
+  const generation = sessionGeneration;
+  saving = (async () => {
+    let editingTask;
+    try {
+      do {
+        saveRequested = false;
+        const tasks = state.tasks.map(t => ({ ...t }));
+        const ids = new Set(tasks.map(t => t.id));
+        for (const captured of tasks) {
+          editingTask = captured;
+          if (generation !== sessionGeneration) return;
+          const previous = state.snapshot.get(captured.id);
+          const fields = taskPayload(captured);
+          const patch = previous ? Object.fromEntries(Object.entries(fields).filter(([k, v]) => !same(v, taskPayload(previous)[k]))) : fields;
+          if (previous && Object.keys(patch).length === 0) continue;
+          const action = previous ? 'patch' : 'create';
+          if (!previous) {
+            // Creation accepts the minimal fields; optional details follow in later patches.
+            for (const k of ['status', 'due_date', 'discussion_url']) delete patch[k];
+          }
+          const result = await rpc('task_command', { w: state.workspace.id, action, payload: { id: captured.id, ...patch,
+            ...(previous ? { expected_updated_at: previous.updated_at } : {}) } });
+          if (generation !== sessionGeneration) return;
+          const canonical = taskFromDatabase(result.task);
+          const current = state.tasks.find(t => t.id === captured.id);
+          if (current) {
+            for (const k of Object.keys(canonical)) {
+              if (action === 'create' && [...TASK_FIELDS, 'sortOrder', 'completed', 'completedAt', 'review_week'].includes(k)) continue;
+              if (same(current[k], captured[k]) || ['updated_at', 'approval', 'scheduled_week'].includes(k)) current[k] = canonical[k];
+            }
+          }
+          state.snapshot.set(captured.id, canonical);
+          if (action === 'create' && current && !same(taskPayload(current), taskPayload(canonical))) saveRequested = true;
+          if (canonical.approval === 'pending' && !state.proposals.some(p => p.task_id === canonical.id)) state.proposals.push({ task_id: canonical.id, proposed_by: canonical.user_id, period: canonical.period });
+          if (result.proposed) showToast('Rescheduling sent for approval');
+        }
+        for (const [id, previous] of [...state.snapshot]) {
+          if (generation !== sessionGeneration) return;
+          if (!ids.has(id)) {
+            await rpc('task_command', { w: state.workspace.id, action: 'delete', payload: { id, expected_updated_at: previous.updated_at } });
+            state.snapshot.delete(id);
+          }
+        }
+      } while (saveRequested);
+    } catch (error) {
+      if (generation !== sessionGeneration) return;
+      saveRequested = true;
+      if (error.code === '40001' && editingTask) showToast('Task changed on another device. Your edits are unsaved.', 'Review', () => resolveTaskConflict(editingTask.id));
+      else showToast(error.message || 'Could not save changes', 'Retry', async () => { await flushRemoteTasks(); await syncFromRemote(); });
+      throw error;
+    }
+  })();
+  try { await saving; } catch { /* Keep unsaved edits visible; the retry action is explicit. */ }
+  finally { saving = null; }
+}
+async function resolveTaskConflict(id) {
+  const { data, error } = await supabaseClient.from('todos').select('*').eq('id', id).maybeSingle();
+  if (error || !data) { showToast('Task access changed. Reload the app to refresh your workspace.'); return; }
+  const latest = taskFromDatabase(data);
+  const current = state.tasks.find(t => t.id === id);
+  const previous = state.snapshot.get(id);
+  const mine = taskPayload(current), old = taskPayload(previous), remote = taskPayload(latest);
+  const changed = TASK_FIELDS.filter(k => !same(mine[k], old[k]));
+  formDialog('Review conflicting changes', form => {
+    form.append(el('p', 'detail-hint', 'Choose which value to keep for each field you edited. Other changes from your colleague are preserved.'));
+    return changed.map(key => {
+      const choice = selectInput([['latest', 'Keep latest'], ['mine', 'Use my edit']], same(remote[key], old[key]) ? 'mine' : 'latest', () => {});
+      form.append(field(key.replaceAll('_', ' '), choice), el('p', 'detail-hint', `Latest: ${JSON.stringify(remote[key])} · Yours: ${JSON.stringify(mine[key])}`));
+      return { key, choice };
+    });
+  }, async choices => {
+    Object.assign(current, latest);
+    for (const { key, choice } of choices) if (choice.value === 'mine') {
+      if (key === 'sort_order') current.sortOrder = mine[key]; else current[key] = mine[key];
+    }
+    current.completed = current.status === 'complete';
+    state.snapshot.set(id, latest); saveRequested = true;
+    await flushRemoteTasks(); if (saveRequested) return false;
+    await syncFromRemote({ force: true });
+  });
+}
+async function runTaskCommand(task, action, payload = {}) {
+  if (!task || !state.workspace) return;
+  await flushRemoteTasks();
+  if (saveRequested) { showToast('Save your pending changes before continuing'); return; }
+  const current = state.tasks.find(t => t.id === task.id);
+  try {
+    const result = await rpc('task_command', { w: state.workspace.id, action,
+      payload: { id: task.id, expected_updated_at: current.updated_at, ...payload } });
+    if (result.proposed) showToast('Rescheduling sent for approval');
+    await syncFromRemote({ force: true });
+    return result;
+  } catch (error) { showToast(error.message, 'Refresh', () => syncFromRemote()); }
+}
+function preferencesFromDatabase(row) {
+  return normalizePreferences({ ...row, viewMode: row.view_mode, ownerFilter: row.owner_filter, sortBy: row.sort_by, sortDesc: row.sort_desc });
+}
+function savePreferences() {
+  if (!state.user) return;
+  localStorage.setItem(`${PREF_STORAGE_KEY}:${state.user.id}`, JSON.stringify(state.preferences));
+  saveRemotePreferences();
+}
+async function saveRemotePreferences() {
+  if (!state.user) return;
+  const p = state.preferences;
+  const { error } = await supabaseClient.from('preferences').upsert({ user_id: state.user.id, collapsed: p.collapsed,
+    theme: p.theme, zip: p.zip, view_mode: p.viewMode, owner_filter: p.ownerFilter, sort_by: p.sortBy, sort_desc: p.sortDesc });
+  if (error) showToast('Could not save view preferences');
+}
+async function syncFromRemote({ force = false } = {}) {
+  if (!state.user || state.isSyncing || saving) return;
+  if (state.syncTimer || saveRequested) { await flushRemoteTasks(); if (saveRequested) return; }
+  state.isSyncing = true;
+  const generation = sessionGeneration;
+  try {
+    const { data: workspaces, error } = await supabaseClient.from('workspaces').select('*').order('created_at');
+    if (error) throw error;
+    if (generation !== sessionGeneration) return;
+    const workspace = workspaces.find(w => w.id === state.workspace?.id) || workspaces[0];
+    if (!workspace) {
+      state.workspace = null; state.tasks = []; state.members = []; state.proposals = []; state.snapshot.clear();
+      document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+      elements.content.replaceChildren(); elements.viewTabs.replaceChildren(); state.expandedTaskId = null;
+      document.body.classList.add('auth-pending');
+      elements.authMessage.textContent = 'No workspace access. Ask the workspace owner for an invitation, or create your own workspace.';
+      document.querySelector('#createWorkspace').hidden = false;
+      return;
+    }
+    state.workspace = workspace;
+    await rpc('rollover_workspace', { w: workspace.id });
+    const queries = [
+      supabaseClient.from('todos').select('*').eq('workspace_id', workspace.id).order('sort_order').order('created_at'),
+      supabaseClient.from('workspace_members').select('*').eq('workspace_id', workspace.id),
+      supabaseClient.from('workspace_categories').select('*').eq('workspace_id', workspace.id).order('sort_order'),
+      supabaseClient.from('task_proposals').select('*').eq('state', 'pending'),
+      supabaseClient.from('slack_connections').select('channel_id').eq('workspace_id', workspace.id).maybeSingle(),
+    ];
+    if (!state.preferencesLoaded) queries.push(supabaseClient.from('preferences').select('*').eq('user_id', state.user.id).maybeSingle());
+    const results = await Promise.all(queries);
+    for (const result of results) if (result.error) throw result.error;
+    if (generation !== sessionGeneration) return;
+    // Don't replace text while someone is entering it. The next focus/poll catches up.
+    if (!force && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName) && !document.body.classList.contains('auth-pending')) return;
+    const [tasks, members, categories, proposals, slackConnection, preferences] = results.map(r => r.data);
+    state.tasks = tasks.map(taskFromDatabase);
+    state.snapshot = new Map(state.tasks.map(t => [t.id, { ...t }]));
+    state.members = members;
+    state.categories = categories;
+    state.proposals = proposals;
+    state.slackChannelId = slackConnection?.channel_id;
+    if (!state.preferencesLoaded) {
+      state.preferences = preferences ? preferencesFromDatabase(preferences) : normalizePreferences(null);
+      state.preferencesLoaded = true;
+      const cache = localStorage.getItem(`${PREF_STORAGE_KEY}:${state.user.id}`);
+      if (!preferences && cache) state.preferences = normalizePreferences(JSON.parse(cache));
+    }
+    if (state.preferences.ownerFilter !== 'all' && state.preferences.ownerFilter !== 'mine' && !state.members.some(m => m.user_id === state.preferences.ownerFilter)) state.preferences.ownerFilter = 'mine';
+    if (state.view !== 'all-week' && !state.categories.some(c => c.id === state.view && !c.archived)) state.view = state.categories.find(c => !c.archived)?.id || 'all-week';
+    document.body.classList.remove('auth-pending');
+    render();
+    openLinkedTask();
+  } catch (error) {
+    if (generation !== sessionGeneration) return;
+    const message = /workspaces|does not exist|schema cache/.test(error.message) ? 'The workspace database update must be installed before this app can open.' : error.message;
+    if (document.body.classList.contains('auth-pending')) elements.authMessage.textContent = message;
+    else showToast(message);
+  } finally { if (generation === sessionGeneration) state.isSyncing = false; }
+}
+function showToast(message, actionLabel, action) {
+  let toast = document.querySelector('#workspaceToast');
+  if (!toast) { toast = el('div', 'workspace-toast'); toast.id = 'workspaceToast'; toast.setAttribute('role', 'status'); document.body.append(toast); }
+  toast.replaceChildren(el('span', '', message));
+  if (action) toast.append(button(actionLabel, actionLabel, () => { toast.hidden = true; action(); }));
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  if (!action) toastTimer = setTimeout(() => { toast.hidden = true; }, 6500);
+}
+function setTaskStatus(task, status) {
+  if (!task || task.approval !== 'accepted') return;
+  const wasComplete = task.completed;
+  task.status = status;
+  task.completed = status === 'complete';
+  if (task.completed && !wasComplete) task.completion_review_week = task.review_week;
+  if (!task.completed && wasComplete) { task.review_week = task.completion_review_week; task.completion_review_week = null; }
+  task.completedAt = task.completed ? new Date().toISOString() : null;
+  if (task.completed) task.review_week = null;
+  saveTasks(); render();
+}
+
+function renderWorkspaceControls() {
+  let controls = document.querySelector('#workspaceControls');
+  if (!controls) { controls = el('div', 'workspace-controls'); controls.id = 'workspaceControls'; document.querySelector('.pane-header').append(controls); }
+  controls.replaceChildren();
+  const owners = el('div', 'owner-toggle');
+  owners.setAttribute('role', 'group'); owners.setAttribute('aria-label', 'Task owner');
+  const choices = [['mine', 'Mine'], ...state.members.filter(m => m.user_id !== state.user.id).map(m => [m.user_id, isWorkspaceOwner() && m.role === 'assistant' ? (state.members.filter(x => x.role === 'assistant').length === 1 ? 'EA' : m.display_name) : m.display_name]), ['all', 'All']];
+  for (const [id, name] of choices) {
+    const control = button(name, `Show ${name} tasks`, () => { state.preferences.ownerFilter = id; savePreferences(); render(); });
+    control.setAttribute('aria-pressed', String(state.preferences.ownerFilter === id)); owners.append(control);
+  }
+  controls.append(owners);
+  const mode = state.preferences.viewMode;
+  controls.append(button(mode === 'board' ? '☷' : '▥', mode === 'board' ? 'Switch to list view' : 'Switch to board view', () => {
+    state.preferences.viewMode = mode === 'board' ? 'list' : 'board'; savePreferences(); render();
+  }));
+  const sort = el('details', 'sort-control');
+  const summary = el('summary', '', '↕'); summary.setAttribute('aria-label', 'Sort tasks'); summary.title = 'Sort tasks'; sort.append(summary);
+  const menu = el('div', 'sort-menu');
+  for (const [id, label] of [['manual', 'Manual'], ['status', 'Status'], ['due', 'Due date'], ['name', 'Name'], ['created', 'Recently added'], ['updated', 'Recently updated']]) {
+    const control = button(`${state.preferences.sortBy === id ? '• ' : ''}${label}`, `Sort by ${label}`, () => {
+      state.preferences.sortBy = id; state.preferences.sortDesc = ['created', 'updated'].includes(id); savePreferences(); render();
+    }); menu.append(control);
+  }
+  if (state.preferences.sortBy !== 'manual') menu.append(button(state.preferences.sortDesc ? 'Descending ↓' : 'Ascending ↑', 'Reverse sort direction', () => {
+    state.preferences.sortDesc = !state.preferences.sortDesc; savePreferences(); render();
+  }));
+  menu.append(button('Backlog', 'Open backlog', () => { state.showBacklog = true; state.backlogOpen = true; sort.open = false; render(); }));
+  sort.append(menu); controls.append(sort);
+}
+function installStatusMenu(control, task) {
+  control.setAttribute('aria-haspopup', 'menu');
+  control.setAttribute('aria-expanded', 'false');
+  if (task.approval !== 'accepted') { control.disabled = true; return; }
+  const open = event => {
+    event.preventDefault();
+    if (state.suppressToggleTaskId === task.id) return;
+    const row = control.closest('.task');
+    if (row.classList.contains('is-status-closing')) return;
+    if (control.getAttribute('aria-expanded') === 'true') { closeStatusPicker?.(); return; }
+    closeStatusPicker?.();
+    const menu = el('div', 'status-menu');
+    menu.id = `status-picker-${task.id}`;
+    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Task status');
+    menu.setAttribute('aria-orientation', 'horizontal');
+    const events = new AbortController();
+    const close = (restoreFocus = false, afterClose) => {
+      events.abort();
+      control.setAttribute('aria-expanded', 'false'); control.removeAttribute('aria-controls');
+      menu.setAttribute('aria-hidden', 'true');
+      menu.querySelectorAll('button').forEach(choice => { choice.disabled = true; });
+      row.classList.add('is-status-closing'); row.classList.remove('is-status-revealed');
+      if (closeStatusPicker === close) closeStatusPicker = null;
+      if (restoreFocus && control.isConnected) control.focus({ preventScroll: true });
+      const finish = () => {
+        menu.remove(); row.classList.remove('is-status-sliding', 'is-status-closing');
+        row.style.removeProperty('--status-slide');
+        afterClose?.();
+      };
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
+      else setTimeout(finish, 190);
+    };
+    closeStatusPicker = close;
+    const choices = [];
+    for (const [status, { label, color }] of Object.entries(TodoWorkflow.STATUSES)) {
+      const choice = button('', `Set status to ${label}`, () => {
+        const previous = task.status;
+        control.style.setProperty('--status-color', color);
+        close(false, () => {
+          if (status !== previous) {
+            setTaskStatus(state.tasks.find(t => t.id === task.id), status);
+            if (status === 'complete') showToast('Task completed', 'Undo', () => setTaskStatus(state.tasks.find(t => t.id === task.id), previous));
+          }
+          document.querySelector(`.task[data-task-id="${task.id}"] .status-dot`)?.focus({ preventScroll: true });
+        });
+      }, 'status-choice quiet-button');
+      choice.setAttribute('role', 'menuitemradio');
+      choice.setAttribute('aria-checked', String(status === task.status));
+      choice.tabIndex = status === task.status ? 0 : -1;
+      const dot = el('span', 'status-swatch'); dot.style.background = color; dot.setAttribute('aria-hidden', 'true');
+      choice.removeAttribute('title');
+      choice.append(dot); menu.append(choice); choices.push(choice);
+    }
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { event.preventDefault(); close(true); return; }
+      if (event.key === 'Tab') { close(true); return; }
+      const current = choices.indexOf(document.activeElement);
+      let next;
+      if (['ArrowRight', 'ArrowDown'].includes(event.key)) next = (current + 1) % choices.length;
+      if (['ArrowLeft', 'ArrowUp'].includes(event.key)) next = (current - 1 + choices.length) % choices.length;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = choices.length - 1;
+      if (next != null) { event.preventDefault(); choices.forEach((c,i) => { c.tabIndex = i === next ? 0 : -1; }); choices[next].focus(); }
+    });
+    row.append(menu);
+    const menuRect = menu.getBoundingClientRect(), anchor = control.getBoundingClientRect();
+    row.style.setProperty('--status-slide', `${Math.max(0, menuRect.right - anchor.right)}px`);
+    row.classList.add('is-status-sliding');
+    // Read layout before opening so the title transitions from its resting position.
+    row.getBoundingClientRect();
+    row.classList.add('is-status-revealed');
+    control.setAttribute('aria-expanded', 'true'); control.setAttribute('aria-controls', menu.id);
+    choices.find(c => c.getAttribute('aria-checked') === 'true')?.focus({ preventScroll: true });
+    document.addEventListener('pointerdown', event => { if (!menu.contains(event.target) && !control.contains(event.target)) close(); }, { capture: true, signal: events.signal });
+    document.addEventListener('scroll', event => { if (!menu.contains(event.target)) close(); }, { capture: true, signal: events.signal });
+    window.addEventListener('resize', () => close(), { signal: events.signal });
+  };
+  control.addEventListener('click', open);
+  control.addEventListener('contextmenu', open);
+  control.addEventListener('keydown', event => { if (['ArrowDown', 'F10'].includes(event.key)) open(event); });
+}
+function ownerSuperscript(task) {
+  const member = state.members.find(m => m.user_id === task.owner_id);
+  const initials = member?.role === 'owner' ? 'RZ' : member?.role === 'assistant' ? 'EA' : (member?.display_name || '?').split(/\s+/).map(n => n[0]).join('').slice(0,2).toUpperCase();
+  const sup = el('sup', 'owner-superscript', initials);
+  sup.title = `Owner: ${memberName(task.owner_id)}`;
+  sup.setAttribute('aria-label', sup.title);
+  return sup;
+}
+function appendInlineOwner(node, task) {
+  const title = node.querySelector('.task-title');
+  const wrapper = el('div', 'task-title-wrap');
+  const display = el('div', 'task-title-display');
+  display.setAttribute('aria-hidden', 'true');
+  const text = document.createTextNode(title.value);
+  display.append(ownerSuperscript(task), text);
+  title.replaceWith(wrapper); wrapper.append(title, display);
+  title.setAttribute('aria-description', `Owner: ${memberName(task.owner_id)}`);
+  title.addEventListener('input', () => { text.nodeValue = title.value; });
+  display.addEventListener('click', () => { if (!title.readOnly) title.focus(); });
+}
+function appendTaskAccessories(node, task) {
+  if (task.approval !== 'accepted') node.querySelector('.task-title').readOnly = true;
+  const meta = el('div', 'task-meta');
+  if (state.preferences.ownerFilter === 'all') appendInlineOwner(node, task);
+  if (task.due_date) {
+    const due = el('time', 'due-date', new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(`${task.due_date}T12:00:00`)));
+    due.dateTime = task.due_date; due.title = `Due ${task.due_date}`; meta.append(due);
+  }
+  const reveal = () => { state.expandedTaskId = state.expandedTaskId === task.id ? null : task.id; render(); };
+  if (task.supporting_links?.length) meta.append(button('↗', 'Supporting links', reveal));
+  if (task.discussion_url) {
+    const link = el('a', 'discussion-link', '♧'); link.href = TodoWorkflow.safeURL(task.discussion_url, true) || '#';
+    link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = 'Open Slack discussion'; link.setAttribute('aria-label', 'Open Slack discussion'); meta.append(link);
+  }
+  if (task.attention_to) meta.append(button('•', 'Needs attention', reveal, 'attention-dot quiet-button'));
+
+  const more = button('···', 'Task details', reveal, 'task-more quiet-button'); more.setAttribute('aria-expanded', String(state.expandedTaskId === task.id));
+  if (task.approval === 'pending') meta.prepend(el('span', 'detail-hint', 'Awaiting approval'));
+  meta.append(more); node.append(meta);
+  if (state.expandedTaskId === task.id) node.append(renderTaskDetails(task));
+}
+function field(label, input) {
+  const wrapper = el('label', 'detail-field'); wrapper.append(el('span', '', label), input); return wrapper;
+}
+function selectInput(options, value, change) {
+  const input = el('select');
+  for (const [id, text] of options) { const option = el('option', '', text); option.value = id; input.append(option); }
+  input.value = value ?? '';
+  input.addEventListener('change', () => change?.(input.value)); return input;
+}
+function textInput(value, change, type = 'text') {
+  const input = el('input'); input.type = type; input.value = value ?? '';
+  input.addEventListener('change', () => change?.(input.value)); return input;
+}
+function renderTaskDetails(task) {
+  const details = el('section', 'task-details'); details.setAttribute('aria-label', 'Task details');
+  const update = (key, value) => runTaskCommand(task, 'patch', { [key]: value });
+  const fields = el('div', 'detail-fields');
+  fields.append(field('Owner', selectInput(state.members.map(m => [m.user_id, m.display_name]), task.owner_id, value => update('owner_id', value))));
+  fields.lastChild.querySelector('select').disabled = !isWorkspaceOwner() || task.approval !== 'accepted';
+  fields.append(field('Status', selectInput(Object.entries(TodoWorkflow.STATUSES).map(([id, s]) => [id, s.label]), task.status, value => update('status', value))));
+  fields.append(field('Weekly focus', selectInput([['week', 'This Week'], ['future', 'Next Week'], ['backlog', 'Backlog']], task.period, value => update('period', value))));
+  fields.append(field('Due date', textInput(task.due_date, value => update('due_date', value || null), 'date')));
+  const categoryOptions = state.categories.filter(c => !c.archived || c.id === task.category).map(c => [c.id, `${c.label}${c.archived ? ' (archived)' : ''}`]);
+  fields.append(field('Category', selectInput(categoryOptions, task.category, value => update('category', value))));
+  fields.append(field('Visibility', selectInput([['shared', 'Shared'], ['private', 'Private']], task.visibility, value => update('visibility', value))));
+  fields.lastChild.querySelector('select').disabled = task.owner_id !== state.user.id;
+  if (task.approval !== 'accepted') fields.querySelectorAll('input,select').forEach(input => { input.disabled = true; });
+  details.append(fields);
+  if (task.slack_post_token) {
+    details.append(button('Recover pending Slack discussion', 'Recover pending Slack discussion', () => recoverSlackDiscussion(task)));
+  }
+  if (task.visibility === 'private') details.append(el('p', 'detail-hint', 'Only you can access this task. Share it before delegating or using Slack.'));
+  else if (task.owner_id === state.user.id) details.append(el('p', 'detail-hint', 'Shared with your workspace. Delegation moves this task to the recipient’s backlog.'));
+  const notes = el('textarea', 'detail-notes'); notes.rows = 2; notes.value = task.notes || ''; notes.placeholder = 'Notes'; notes.setAttribute('aria-label', 'Task notes');
+  notes.disabled = task.approval !== 'accepted'; notes.addEventListener('change', () => update('notes', notes.value)); details.append(notes);
+  if (task.attention_to) {
+    const request = el('div', 'attention-request'); request.append(el('span', '', `${memberName(task.attention_by)} → ${memberName(task.attention_to)}: ${task.attention_note}`));
+    if ([task.attention_to, task.attention_by].includes(state.user.id)) request.append(button('Resolve', 'Resolve attention request', () => runTaskCommand(task, 'resolve_attention')));
+    details.append(request);
+  }
+  const references = el('div', 'supporting-links');
+  for (const [index, link] of (task.supporting_links || []).entries()) {
+    const row = el('div', 'supporting-link');
+    const anchor = el('a', '', link.label || link.url); anchor.href = TodoWorkflow.safeURL(link.url) || '#'; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
+    row.append(anchor, button('Edit', 'Edit supporting link', () => editLink(task, index)), button('×', 'Remove supporting link', () => update('supporting_links', task.supporting_links.filter((_, i) => i !== index)))); references.append(row);
+  }
+  if (task.approval === 'accepted') references.append(button('+ Add link', 'Add supporting link', () => editLink(task)));
+  details.append(references);
+  if (task.visibility === 'shared' && task.approval === 'accepted') {
+    const slack = el('div', 'discussion-actions');
+    if (task.discussion_url) {
+      slack.append(button('Replace Slack discussion', 'Replace Slack discussion', () => editDiscussion(task)), button('Unlink', 'Unlink Slack discussion', () => update('discussion_url', null)));
+    } else {
+      slack.append(button('Start Slack conversation', 'Start Slack conversation', () => startSlackConversation(task)), button('Link existing conversation', 'Link existing Slack conversation', () => editDiscussion(task)));
+      for (const link of task.supporting_links || []) if (TodoWorkflow.safeURL(link.url, true) && new URL(link.url).pathname.split('/')[2] === state.slackChannelId) slack.append(button(`Use “${link.label || 'Slack source'}” as discussion`, 'Use source Slack conversation', () => update('discussion_url', link.url)));
+    }
+    details.append(slack);
+    if (state.members.length > 1) details.append(button('Request attention', 'Request someone’s attention', () => requestAttention(task)));
+  }
+  const history = el('details', 'activity-history'); history.append(el('summary', '', 'Activity'));
+  history.addEventListener('toggle', async () => {
+    if (!history.open || history.dataset.loaded) return;
+    const { data, error } = await supabaseClient.from('task_activity').select('*').eq('task_id', task.id).order('created_at', { ascending: false }).limit(50);
+    if (error) { showToast(error.message); return; }
+    history.dataset.loaded = 'true';
+    for (const entry of data) {
+      const changes = Object.keys(entry.changes || {}).filter(k => !['completed_at', 'completed', 'scheduled_week'].includes(k)).map(k => k.replaceAll('_', ' ')).join(', ');
+      history.append(el('p', '', `${entry.actor_id ? memberName(entry.actor_id) : 'System'} · ${entry.event}${changes ? ` · ${changes}` : ''} · ${new Date(entry.created_at).toLocaleString()}`));
+    }
+  });
+  details.append(history);
+  details.append(el('p', 'detail-hint', `Created by ${memberName(task.user_id)} · ${new Date(task.createdAt).toLocaleDateString()}`));
+  details.append(button('Remove task', 'Remove task', async () => { const result = await runTaskCommand(task, 'delete'); if (result) showToast('Task removed. Its history is retained.'); }));
+  return details;
+}
+function formDialog(title, build, submit) {
+  const dialog = el('dialog', 'workspace-dialog'); const form = el('form', 'workspace-form');
+  const heading = el('h2', '', title); form.append(heading);
+  const fields = build(form);
+  const message = el('p', 'form-message'); message.setAttribute('role', 'status'); form.append(message);
+  const actions = el('div', 'dialog-actions');
+  const save = button('Save', 'Save', () => {}); save.type = 'submit';
+  actions.append(save, button('Cancel', 'Cancel', () => dialog.close())); form.append(actions);
+  form.addEventListener('submit', async event => {
+    event.preventDefault(); save.disabled = true;
+    try { const result = await submit(fields); if (result !== false) dialog.close(); }
+    catch (error) { message.textContent = error.message; }
+    finally { save.disabled = false; }
+  });
+  dialog.append(form); document.body.append(dialog); dialog.addEventListener('close', () => dialog.remove()); dialog.showModal();
+  return dialog;
+}
+function editLink(task, index) {
+  const original = task.supporting_links[index] || {};
+  formDialog('Supporting link', form => {
+    const label = textInput(original.label); const url = textInput(original.url, null, 'url'); url.required = true;
+    form.append(field('Label', label), field('URL', url)); return { label, url };
+  }, async ({ label, url }) => {
+    const safe = TodoWorkflow.safeURL(url.value); if (!safe) throw new Error('Use an http or https link');
+    const links = [...task.supporting_links]; const link = { label: label.value.trim(), url: safe };
+    if (index == null) links.push(link); else links[index] = link;
+    return Boolean(await runTaskCommand(task, 'patch', { supporting_links: links }));
+  });
+}
+function editDiscussion(task) {
+  formDialog('Link Slack conversation', form => {
+    const url = textInput(task.discussion_url, null, 'url'); url.required = true; form.append(field('Slack message or thread URL', url));
+    form.append(el('p', 'detail-hint', 'A link does not grant access to a private channel. Add any needed context to task notes.')); return url;
+  }, async input => {
+    const url = TodoWorkflow.safeURL(input.value, true); if (!url) throw new Error('Paste a Slack message or thread URL');
+    return Boolean(await runTaskCommand(task, 'patch', { discussion_url: url }));
+  });
+}
+function recoverSlackDiscussion(task) {
+  formDialog('Recover Slack discussion', form => {
+    const url = textInput('', null, 'url');
+    form.append(el('p', 'detail-hint', 'Check the private Slack channel. Paste the posted message URL below, or leave it blank only after confirming no message was posted. This releases the pending post.'));
+    form.append(field('Posted message URL', url)); return url;
+  }, async input => {
+    const url = input.value.trim() ? TodoWorkflow.safeURL(input.value, true) : null;
+    if (input.value.trim() && !url) throw new Error('Paste a Slack message URL');
+    await rpc('discussion_command', { task: task.id, action: url ? 'finish' : 'abort', token: task.slack_post_token, url });
+    await syncFromRemote({ force: true });
+  });
+}
+function requestAttention(task) {
+  formDialog('Needs attention', form => {
+    const recipient = selectInput(state.members.filter(m => m.user_id !== state.user.id).map(m => [m.user_id, m.display_name]), state.members.find(m => m.user_id !== state.user.id)?.user_id, () => {});
+    const note = textInput(''); note.required = true; note.maxLength = 500;
+    form.append(field('From', recipient), field('Input needed', note)); return { recipient, note };
+  }, async ({ recipient, note }) => Boolean(await runTaskCommand(task, 'attention', { attention_to: recipient.value, attention_note: note.value })));
+}
+async function startSlackConversation(task) {
+  await flushRemoteTasks(); if (saveRequested) return;
+  try {
+    const { data, error } = await supabaseClient.functions.invoke('slack-todo', { body: { action: 'start_discussion', task_id: task.id } });
+    if (error || data?.error) throw error || new Error(data.error);
+    await syncFromRemote(); showToast('Slack discussion linked');
+  } catch (error) { showToast(error.message || 'Connect Slack in workspace settings first'); }
+}
+
+function renderContextQueues() {
+  // Requests directed at me remain visible even when filtering my own tasks.
+  const attention = state.tasks.filter(t => t.attention_to === state.user.id && t.approval === 'accepted');
+  if (attention.length) {
+    const section = renderSection('Needs Attention', attention, {}); section.classList.add('attention-section'); elements.content.append(section);
+  }
+  const proposals = state.proposals.filter(p => state.tasks.some(t => t.id === p.task_id && (t.owner_id === state.user.id || isWorkspaceOwner())));
+  const awaiting = state.tasks.filter(t => t.approval === 'pending' && t.user_id === state.user.id && t.owner_id !== state.user.id && !isWorkspaceOwner());
+  if (awaiting.length) elements.content.append(renderSection('Awaiting approval', awaiting, {}));
+  if (proposals.length) {
+    const section = el('section', 'task-section contextual-queue'); section.append(el('div', 'section-heading', 'Inbox'));
+    for (const proposal of proposals) {
+      const task = state.tasks.find(t => t.id === proposal.task_id); const row = el('div', 'review-item');
+      row.append(el('span', '', task.text), el('span', 'detail-hint', `${memberName(proposal.proposed_by)} proposed ${proposal.period === 'week' ? 'This Week' : proposal.period === 'future' ? 'Next Week' : 'Backlog'}`));
+      const actions = el('div', 'review-actions');
+      for (const [period, label] of [['week', 'This Week'], ['future', 'Next Week'], ['backlog', 'Backlog']]) actions.append(button(label, `Accept into ${label}`, () => runTaskCommand(task, 'review', { period })));
+      if (isWorkspaceOwner()) for (const member of state.members.filter(m => m.role === 'assistant')) actions.append(button(`Delegate to ${member.display_name}`, `Delegate to ${member.display_name}`, () => runTaskCommand(task, 'review', { period: 'backlog', owner_id: member.user_id })));
+      actions.append(button('Dismiss', 'Dismiss proposal', () => runTaskCommand(task, 'review', { decision: 'dismiss' })));
+      row.append(actions); section.append(row);
+    }
+    elements.content.append(section);
+  }
+  const reviews = state.tasks.filter(t => t.review_week && !t.completed && t.approval === 'accepted' && belongsToScope(t));
+  if (reviews.length) {
+    const section = el('section', 'task-section contextual-queue'); section.append(el('div', 'section-heading', 'Monday Review'));
+    for (const task of sortTasks(reviews)) {
+      const row = el('div', 'review-item'); row.append(el('span', '', task.text));
+      const actions = el('div', 'review-actions');
+      for (const [period, label] of [['week', 'This Week'], ['future', 'Next Week'], ['backlog', 'Backlog']]) actions.append(button(label, `Move to ${label}`, () => runTaskCommand(task, 'patch', { period })));
+      actions.append(button('Complete', 'Mark complete', () => runTaskCommand(task, 'patch', { status: 'complete' })));
+      row.append(actions); section.append(row);
+    }
+    elements.content.append(section);
+  }
+}
+function renderBacklog() {
+  const tasks = state.tasks.filter(t => belongsToScope(t) && t.period === 'backlog' && !t.completed && t.approval === 'accepted');
+  if (!tasks.length && !state.showBacklog) return;
+  const disclosure = el('details', 'backlog-section'); disclosure.open = Boolean(state.backlogOpen);
+  disclosure.addEventListener('toggle', () => { state.backlogOpen = disclosure.open; }); disclosure.append(el('summary', '', `Backlog${tasks.length ? ` ${tasks.length}` : ''}`));
+  disclosure.append(renderSection(null, tasks, { addable: state.view !== 'all-week', period: 'backlog', dropPeriod: 'backlog' })); elements.content.append(disclosure);
+}
+let boardWeek = 'all';
+function renderBoard() {
+  const filter = selectInput([['all', 'Any week'], ['week', 'This Week'], ['future', 'Next Week'], ['backlog', 'Unscheduled']], boardWeek, value => { boardWeek = value; render(); });
+  filter.className = 'board-week-filter'; filter.setAttribute('aria-label', 'Board weekly focus'); elements.content.append(filter);
+  const board = el('div', 'status-board');
+  const tasks = state.tasks.filter(t => belongsToScope(t) && t.approval === 'accepted' && !t.review_week && (boardWeek === 'all' || t.period === boardWeek));
+  for (const [status, info] of Object.entries(TodoWorkflow.STATUSES)) {
+    const column = el('section', 'board-column'); column.dataset.status = status;
+    const heading = el('h2', '', info.label); const dot = el('span', 'mini-dot'); dot.style.background = info.color; heading.prepend(dot); column.append(heading);
+    column.addEventListener('dragover', event => { event.preventDefault(); column.classList.add('drag-over'); });
+    column.addEventListener('dragleave', () => column.classList.remove('drag-over'));
+    column.addEventListener('drop', event => { event.preventDefault(); column.classList.remove('drag-over'); const id = event.dataTransfer.getData('text/plain'); setTaskStatus(state.tasks.find(t => t.id === id), status); });
+    for (const task of sortTasks(tasks.filter(t => t.status === status))) {
+      const card = el('article', 'board-card'); card.draggable = true;
+      card.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', task.id));
+      card.dataset.taskId = task.id;
+      const name = button(task.text, `Open ${task.text}`, () => { state.expandedTaskId = task.id; render(); });
+      if (state.preferences.ownerFilter === 'all') name.prepend(ownerSuperscript(task));
+      name.setAttribute('aria-description', 'Drag to another column to change status. Keyboard: Alt + left or right arrow.');
+      card.addEventListener('keydown', event => {
+        if (!event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        event.preventDefault();
+        const statuses = Object.keys(TodoWorkflow.STATUSES);
+        const next = statuses.indexOf(task.status) + (event.key === 'ArrowRight' ? 1 : -1);
+        if (next < 0 || next >= statuses.length) return;
+        setTaskStatus(task, statuses[next]);
+        document.querySelector(`.board-card[data-task-id="${task.id}"] > button`)?.focus({ preventScroll: true });
+      });
+      card.append(name);
+      column.append(card);
+    }
+    board.append(column);
+  }
+  const expanded = tasks.find(t => t.id === state.expandedTaskId);
+  if (expanded) {
+    const panel = el('section', 'board-task-details'); panel.append(el('h2', '', expanded.text), button('Close', 'Close task details', () => { state.expandedTaskId = null; render(); }), renderTaskDetails(expanded));
+    elements.content.append(panel);
+  }
+  elements.content.append(board);
+}
+function openLinkedTask() {
+  const id = new URL(location.href).searchParams.get('task'); if (!id || state.linkHandled) return;
+  const task = state.tasks.find(t => t.id === id); state.linkHandled = true;
+  if (!task) { showToast('Task unavailable'); return; }
+  state.view = 'all-week'; state.preferences.ownerFilter = 'all'; state.expandedTaskId = task.id;
+  if (task.period === 'backlog' || task.review_week || task.approval !== 'accepted') {
+    elements.content.prepend(renderSection(null, [task], {}));
+  } else render();
+}
+
+async function persistCategories() {
+  if (!isWorkspaceOwner()) return;
+  for (const [index, category] of state.categories.entries()) {
+    try { await rpc('workspace_command', { w: state.workspace.id, action: 'category', payload: { ...category, sort_order: index } }); }
+    catch (error) { showToast(error.message); return; }
+  }
+}
+function renderWorkspaceSettings() {
+  document.querySelector('#workspaceSettings')?.remove();
+  const panel = el('section', 'workspace-settings'); panel.id = 'workspaceSettings'; panel.append(el('h2', '', 'Workspace'));
+  const categoryEditor = document.querySelector('.category-list');
+  categoryEditor.querySelectorAll('input,button').forEach(input => { input.disabled = !isWorkspaceOwner(); });
+  elements.addCategory.hidden = !isWorkspaceOwner();
+  for (const member of state.members) {
+    const row = el('div', 'member-row'); row.append(el('span', '', `${member.display_name} · ${member.role}`));
+    if (isWorkspaceOwner() && member.user_id !== state.user.id) row.append(button('Remove', `Remove ${member.display_name}`, async () => {
+      await rpc('workspace_command', { w: state.workspace.id, action: 'remove_member', payload: { user_id: member.user_id } });
+      await syncFromRemote(); renderWorkspaceSettings(); showToast('Access removed. Shared tasks and history are preserved.');
+    }));
+    panel.append(row);
+  }
+  if (isWorkspaceOwner()) {
+    panel.append(button('+ Invite member', 'Invite workspace member', () => {
+      formDialog('Invite assistant', form => { const email = textInput('', null, 'email'); email.required = true; form.append(field('Email', email)); return email; }, async email => {
+        const result = await rpc('workspace_command', { w: state.workspace.id, action: 'invite', payload: { email: email.value } });
+        const url = new URL(location.href); url.search = ''; url.searchParams.set('invite', result.token);
+        // Mac app invites must point at the deployed web app.
+        const base = localStorage.getItem('todo-web-url') || DEFAULT_WEB_APP_URL;
+        if (!base && (location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.hostname.includes('tauri') || !location.protocol.startsWith('http'))) throw new Error('Set the deployed Web app URL in workspace settings first.');
+        if (base) { const web = new URL(base); web.searchParams.set('invite', result.token); url.href = web.href; }
+        showCopyDialog('Invitation link', url.href, 'Send this link to the invited email address. It expires in seven days.'); return true;
+      });
+    }));
+    panel.append(field('Your name', textInput(memberName(state.user.id), async value => {
+      await rpc('workspace_command', { w: state.workspace.id, action: 'rename', payload: { display_name: value } }); await syncFromRemote(); renderWorkspaceSettings();
+    })));
+    panel.append(field('Timezone', textInput(state.workspace.timezone, async value => {
+      try { await rpc('workspace_command', { w: state.workspace.id, action: 'timezone', payload: { timezone: value } }); state.workspace.timezone = value; }
+      catch (error) { showToast(error.message); }
+    })));
+    panel.append(field('Web app URL', textInput(localStorage.getItem('todo-web-url') || DEFAULT_WEB_APP_URL, value => {
+      const url = TodoWorkflow.safeURL(value); if (url) localStorage.setItem('todo-web-url', url); else showToast('Enter the deployed web app URL');
+    }, 'url')));
+    panel.append(button('Share selected private tasks', 'Bulk share private tasks', () => bulkShare()));
+    panel.append(button('Restore local category names', 'Restore category names from this device', async () => {
+      // Preserve custom names from the old local-only category settings, without unarchiving.
+      const local = loadCategories();
+      state.categories = state.categories.map(c => { const saved = local.find(x => x.id === c.id); return saved ? { ...c, label: saved.label, abbreviation: saved.abbreviation } : c; });
+      await persistCategories(); renderCategorySettings(); renderWorkspaceSettings(); render();
+    }));
+    panel.append(button('Slack connection', 'Configure Slack connection', () => configureSlack()));
+    const invites = el('details'); invites.append(el('summary', '', 'Pending invitations'));
+    invites.addEventListener('toggle', async () => {
+      if (!invites.open || invites.dataset.loaded) return;
+      const { data, error } = await supabaseClient.from('workspace_invitations').select('id,email,expires_at').eq('workspace_id', state.workspace.id).is('accepted_at', null).is('revoked_at', null).gt('expires_at', new Date().toISOString());
+      if (error) return showToast(error.message);
+      invites.dataset.loaded = 'true';
+      for (const invite of data) { const row = el('p', '', invite.email); row.append(button('Revoke', 'Revoke invitation', async () => {
+        await rpc('workspace_command', { w: state.workspace.id, action: 'revoke_invite', payload: { id: invite.id } }); row.remove();
+      })); invites.append(row); }
+    }); panel.append(invites);
+  }
+  panel.append(button('Sign out', 'Sign out', async () => {
+    await flushRemoteTasks(); if (saveRequested) return showToast('Save pending changes before signing out');
+    elements.settingsDialog.close(); await supabaseClient.auth.signOut(); clearAccount();
+  }));
+  document.querySelector('.settings-panel').append(panel);
+}
+function showCopyDialog(title, value, hint) {
+  const dialog = el('dialog', 'workspace-dialog'); dialog.append(el('h2', '', title), el('p', 'detail-hint', hint));
+  const input = el('textarea'); input.value = value; input.readOnly = true; input.rows = 4; input.setAttribute('aria-label', title); dialog.append(input);
+  dialog.append(button('Copy', 'Copy link', async () => { try { await navigator.clipboard.writeText(value); showToast('Copied'); } catch { input.select(); } }), button('Close', 'Close', () => dialog.close()));
+  dialog.addEventListener('close', () => dialog.remove()); document.body.append(dialog); dialog.showModal();
+}
+function bulkShare() {
+  const privateTasks = state.tasks.filter(t => t.visibility === 'private' && t.owner_id === state.user.id);
+  formDialog('Share private tasks', form => {
+    form.append(el('p', 'detail-hint', 'Selected tasks, including their notes, links, and history, will become visible to workspace members.'));
+    return privateTasks.map(task => { const input = el('input'); input.type = 'checkbox'; const label = el('label', 'share-choice'); label.append(input, el('span', '', task.text)); form.append(label); return { input, task }; });
+  }, async choices => {
+    for (const { input, task } of choices) if (input.checked) { if (!await runTaskCommand(task, 'patch', { visibility: 'shared' })) return false; }
+    showToast('Selected tasks shared');
+  });
+}
+function configureSlack() {
+  formDialog('Slack connection', form => {
+    form.append(el('p', 'detail-hint', 'Install the Slack app and add its bot to your private 1:1 channel. Credentials are stored in server secrets.'));
+    const team = textInput(''); const channel = textInput(''); const slackUser = textInput('');
+    const member = selectInput(state.members.map(m => [m.user_id, m.display_name]), state.user.id, () => {});
+    form.append(field('Slack workspace ID', team), field('Private channel ID', channel), field('Member', member), field('Slack member ID', slackUser));
+    return { team, channel, slackUser, member };
+  }, async ({ team, channel, slackUser, member }) => {
+    await rpc('workspace_command', { w: state.workspace.id, action: 'slack_config', payload: { team_id: team.value.trim(), channel_id: channel.value.trim(), slack_user_id: slackUser.value.trim(), user_id: member.value } });
+  });
+}
+function clearAccount() {
+  sessionGeneration++;
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+  clearTimeout(state.syncTimer); state.syncTimer = null; saveRequested = false;
+  state.tasks = []; state.snapshot.clear(); state.workspace = null; state.members = []; state.proposals = [];
+  state.user = null; state.isSyncing = false; state.preferencesLoaded = false; state.expandedTaskId = null;
+  elements.content.replaceChildren(); elements.viewTabs.replaceChildren();
+  document.querySelector('#workspaceToast')?.remove(); document.body.classList.add('auth-pending'); setAuthMode();
+  elements.authPassword.value = '';
+  document.querySelector('#createWorkspace').hidden = true;
+  document.querySelector('#authSignOut').hidden = true;
+}
+async function unlockApp() {
+  document.querySelector('#authSignOut').hidden = false;
+  state.tasks = []; state.snapshot.clear();
+  state.preferencesLoaded = false;
+  initializeApp();
+  const token = new URL(location.href).searchParams.get('invite');
+  if (token) {
+    try {
+      const invitation = await rpc('workspace_command', { w: null, action: 'accept_invite', payload: { token, display_name: state.user.email.split('@')[0] } });
+      state.workspace = { id: invitation.workspace_id };
+      const url = new URL(location.href); url.searchParams.delete('invite'); history.replaceState({}, '', url);
+    } catch (error) { elements.authMessage.textContent = error.message; return; }
+  }
+  await syncFromRemote();
+}
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  const login = elements.authLogin.value.trim(); const email = getEmailForLogin(login); const password = elements.authPassword.value;
+  if (!login || !password) { elements.authMessage.textContent = 'Enter your email and password'; return; }
+  elements.authSubmit.disabled = true;
+  try {
+    const method = elements.authForm.dataset.signup ? 'signUp' : 'signInWithPassword';
+    const { data, error } = await supabaseClient.auth[method]({ email, password });
+    if (error) throw error;
+    if (!data.session) { elements.authMessage.textContent = 'Check your email to confirm your account, then return to this invitation and sign in.'; return; }
+    state.user = data.user; localStorage.setItem(LOGIN_NAME_STORAGE_KEY, login);
+    elements.authMessage.textContent = ''; elements.authPassword.value = ''; await unlockApp();
+  } catch (error) { elements.authMessage.textContent = error.message || 'Check email/password'; }
+  finally { elements.authSubmit.disabled = false; }
+}
+async function initializeAuth() {
+  setAuthMode(); elements.authForm.addEventListener('submit', handleAuthSubmit);
+  const create = button('Create workspace', 'Create workspace', async () => {
+    try {
+      const result = await rpc('workspace_command', { w: null, action: 'create_workspace', payload: { display_name: state.user.email.split('@')[0] } });
+      state.workspace = { id: result.workspace_id }; create.hidden = true; await syncFromRemote({ force: true });
+    } catch (error) { elements.authMessage.textContent = error.message; }
+  }); create.id = 'createWorkspace'; create.hidden = true;
+  const signOut = button('Sign out', 'Sign out', async () => { await supabaseClient.auth.signOut(); clearAccount(); }); signOut.id = 'authSignOut'; signOut.hidden = true;
+  elements.authForm.append(create, signOut);
+  if (new URL(location.href).searchParams.has('invite')) {
+    elements.authTitle.textContent = 'Join workspace';
+    elements.authForm.append(button('Create an account', 'Create an account for this invitation', () => {
+      const signup = !elements.authForm.dataset.signup;
+      elements.authForm.dataset.signup = signup ? 'true' : '';
+      elements.authSubmit.textContent = signup ? 'Create account' : 'Unlock';
+      elements.authPassword.autocomplete = signup ? 'new-password' : 'current-password';
+    }));
+  }
+  if (!supabaseClient) { elements.authMessage.textContent = 'Could not load Supabase. Check your connection and reload.'; return; }
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT') clearAccount();
+    else if (session && state.user && session.user.id !== state.user.id) { clearAccount(); state.user = session.user; setTimeout(unlockApp, 0); }
+  });
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (error) { elements.authMessage.textContent = error.message; return; }
+  if (data.session) { state.user = data.session.user; await unlockApp(); }
+  else (elements.authLogin.value ? elements.authPassword : elements.authLogin).focus();
+}
+initializeAuth();

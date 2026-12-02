@@ -1,0 +1,17 @@
+{
+  "display_information": { "name": "To Do", "description": "Create shared tasks and link optional discussions." },
+  "features": {
+    "bot_user": { "display_name": "To Do", "always_online": false },
+    "shortcuts": [
+      { "name": "Create To Do", "type": "message", "callback_id": "create_todo", "description": "Edit a task before adding it to your workspace" },
+      { "name": "Link to Existing To Do", "type": "message", "callback_id": "link_existing_todo", "description": "Save this message as a supporting task link" }
+    ]
+  },
+  "oauth_config": { "scopes": { "bot": ["chat:write", "groups:read", "channels:read", "commands"] } },
+  "settings": {
+    "interactivity": { "is_enabled": true, "request_url": "https://ippikfbtknoddvumwgil.supabase.co/functions/v1/slack-todo" },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

@@ -7,9 +7,9 @@ const DEFAULT_CATEGORIES = [
   { id: "cooking", label: "Cooking", abbreviation: "CK" },
 ];
 
+const DEFAULT_WEB_APP_URL = "https://rebeccazhou.github.io/todo/";
 const SUPABASE_URL = "https://ippikfbtknoddvumwgil.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Gb7Nd34Ndh0wQxOK2BuKmw_1WZUrAX2";
-const TASK_STORAGE_KEY = "personal-todos-v1";
 const PREF_STORAGE_KEY = "personal-todos-preferences-v1";
 const LOGIN_NAME_STORAGE_KEY = "personal-todos-login-name-v1";
 const CATEGORY_STORAGE_KEY = "personal-todos-categories-v1";
@@ -53,7 +53,13 @@ const WEATHER_CODES = {
 
 const state = {
   view: "soft-services",
-  tasks: loadTasks(),
+  tasks: [],
+  workspace: null,
+  members: [],
+  proposals: [],
+  snapshot: new Map(),
+  expandedTaskId: null,
+  ownerFilter: "mine",
   categories: loadCategories(),
   preferences: loadPreferences(),
   user: null,
@@ -104,6 +110,7 @@ function normalizeCategory(category, index) {
     id: String(category?.id ?? generateId()),
     label,
     abbreviation: String(category?.abbreviation ?? "").trim().slice(0, 3).toUpperCase(),
+    archived: Boolean(category?.archived) || ["sephora", "idea-farm", "offhours"].includes(category?.id),
   };
 }
 
@@ -117,25 +124,23 @@ function loadCategories() {
     // Fall back to the original category set.
   }
 
-  return DEFAULT_CATEGORIES.map((category) => ({ ...category }));
+  return DEFAULT_CATEGORIES.map(normalizeCategory);
 }
 
 function saveCategories() {
-  localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(state.categories));
-}
-
-function loadTasks() {
-  try {
-    const savedTasks = JSON.parse(localStorage.getItem(TASK_STORAGE_KEY));
-    return Array.isArray(savedTasks) ? savedTasks.map(normalizeTask) : [];
-  } catch {
-    return [];
-  }
+  persistCategories();
 }
 
 function normalizeTask(task, index = 0) {
   return {
+    ...task,
     id: task.id ?? generateId(),
+    status: task.status ?? (task.completed ? "complete" : "todo"),
+    owner_id: task.owner_id ?? state.user?.id,
+    visibility: task.visibility ?? "private",
+    approval: task.approval ?? "accepted",
+    supporting_links: task.supporting_links ?? [],
+    notes: task.notes ?? "",
     text: task.text ?? "",
     category: task.category ?? "soft-services",
     period: task.period ?? "week",
@@ -165,18 +170,11 @@ function normalizePreferences(preferences) {
     collapsed: Boolean(preferences?.collapsed),
     theme: preferences?.theme === "dark" ? "dark" : "light",
     zip: preferences?.zip || DEFAULT_ZIP,
+    viewMode: preferences?.viewMode ?? "list",
+    ownerFilter: preferences?.ownerFilter ?? "mine",
+    sortBy: preferences?.sortBy ?? "manual",
+    sortDesc: Boolean(preferences?.sortDesc),
   };
-}
-
-function saveTasks() {
-  state.tasks = state.tasks.map((task, index) => ({ ...task, sortOrder: index }));
-  localStorage.setItem(TASK_STORAGE_KEY, JSON.stringify(state.tasks));
-  queueRemoteSave();
-}
-
-function savePreferences() {
-  localStorage.setItem(PREF_STORAGE_KEY, JSON.stringify(state.preferences));
-  saveRemotePreferences();
 }
 
 function generateId() {
@@ -200,8 +198,16 @@ function getViewLabel(view = state.view) {
 }
 
 function createTask(text, category, period) {
+  const owner = selectedOwner();
   return {
     id: generateId(),
+    owner_id: owner,
+    user_id: state.user.id,
+    visibility: "shared",
+    status: period === "backlog" ? "backlog" : "todo",
+    approval: !isWorkspaceOwner() && owner !== state.user.id && period !== "backlog" ? "pending" : "accepted",
+    supporting_links: [],
+    notes: "",
     text,
     category,
     period,
@@ -220,186 +226,8 @@ function createTasksFromText(text, category, period) {
     .map((line) => createTask(line, category, period));
 }
 
-function taskFromDatabase(row) {
-  return normalizeTask(
-    {
-      id: row.id,
-      text: row.text,
-      category: row.category,
-      period: row.period,
-      completed: row.completed,
-      completedAt: row.completed_at,
-      createdAt: row.created_at,
-      sortOrder: row.sort_order,
-    },
-    row.sort_order,
-  );
-}
-
-function taskToDatabase(task, index) {
-  return {
-    id: task.id,
-    user_id: state.user.id,
-    text: task.text,
-    category: task.category,
-    period: task.period,
-    completed: task.completed,
-    completed_at: task.completedAt,
-    created_at: task.createdAt,
-    sort_order: index,
-  };
-}
-
-function preferencesFromDatabase(row) {
-  return normalizePreferences({
-    collapsed: row.collapsed,
-    theme: row.theme,
-    zip: row.zip,
-  });
-}
-
-function preferencesToDatabase() {
-  return {
-    user_id: state.user.id,
-    collapsed: state.preferences.collapsed,
-    theme: state.preferences.theme,
-    zip: state.preferences.zip,
-  };
-}
-
-function queueRemoteSave() {
-  if (!supabaseClient || !state.user) {
-    return;
-  }
-
-  clearTimeout(state.syncTimer);
-  state.syncTimer = setTimeout(() => {
-    state.syncTimer = null;
-    flushRemoteTasks();
-  }, 350);
-}
-
-async function flushRemoteTasks({ force = false } = {}) {
-  if (!supabaseClient || !state.user) {
-    return;
-  }
-
-  if (state.isSyncing && !force) {
-    queueRemoteSave();
-    return;
-  }
-
-  const rows = state.tasks.map(taskToDatabase);
-  const ids = rows.map((task) => task.id);
-  const idFilter = ids.map((id) => `"${id}"`).join(",");
-
-  try {
-    if (rows.length > 0) {
-      const { error } = await supabaseClient.from("todos").upsert(rows, { onConflict: "id" });
-      if (error) {
-        throw error;
-      }
-    }
-
-    let deleteQuery = supabaseClient.from("todos").delete().eq("user_id", state.user.id);
-    deleteQuery = ids.length > 0
-      ? deleteQuery.not("id", "in", `(${idFilter})`)
-      : deleteQuery.neq("id", "00000000-0000-0000-0000-000000000000");
-
-    const { error: deleteError } = await deleteQuery;
-    if (deleteError) {
-      throw deleteError;
-    }
-  } catch (error) {
-    console.warn("Could not sync todos", error);
-  }
-}
-
-async function saveRemotePreferences() {
-  if (!supabaseClient || !state.user) {
-    return;
-  }
-
-  try {
-    const { error } = await supabaseClient
-      .from("preferences")
-      .upsert(preferencesToDatabase(), { onConflict: "user_id" });
-
-    if (error) {
-      throw error;
-    }
-  } catch (error) {
-    console.warn("Could not sync preferences", error);
-  }
-}
-
-async function syncFromRemote() {
-  if (!supabaseClient || !state.user || state.isSyncing) {
-    return;
-  }
-
-  state.isSyncing = true;
-
-  try {
-    if (state.syncTimer) {
-      clearTimeout(state.syncTimer);
-      state.syncTimer = null;
-      await flushRemoteTasks({ force: true });
-    }
-
-    const [{ data: remoteTasks, error: taskError }, { data: remotePreferences, error: preferenceError }] =
-      await Promise.all([
-        supabaseClient
-          .from("todos")
-          .select("*")
-          .order("sort_order", { ascending: true })
-          .order("created_at", { ascending: true }),
-        supabaseClient
-          .from("preferences")
-          .select("*")
-          .eq("user_id", state.user.id)
-          .maybeSingle(),
-      ]);
-
-    if (taskError) {
-      throw taskError;
-    }
-
-    if (preferenceError) {
-      throw preferenceError;
-    }
-
-    const tasks = remoteTasks ?? [];
-
-    if (tasks.length > 0 || state.tasks.length === 0) {
-      state.tasks = tasks.map(taskFromDatabase);
-      localStorage.setItem(TASK_STORAGE_KEY, JSON.stringify(state.tasks));
-    } else {
-      await flushRemoteTasks({ force: true });
-    }
-
-    if (remotePreferences) {
-      state.preferences = preferencesFromDatabase(remotePreferences);
-      localStorage.setItem(PREF_STORAGE_KEY, JSON.stringify(state.preferences));
-    } else {
-      await saveRemotePreferences();
-    }
-
-    render();
-    fetchWeather();
-  } catch (error) {
-    console.warn("Could not load Supabase data", error);
-    render();
-  } finally {
-    state.isSyncing = false;
-  }
-}
-
 function startOfThisWeek() {
-  const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  date.setDate(date.getDate() - date.getDay());
-  return date;
+  return TodoWorkflow.mondayStart(new Date());
 }
 
 function isCompletedThisWeek(task) {
@@ -407,15 +235,15 @@ function isCompletedThisWeek(task) {
     return false;
   }
 
-  return new Date(task.completedAt) >= startOfThisWeek();
+  return TodoWorkflow.weekKey(task.completedAt, state.workspace?.timezone || "America/New_York") === TodoWorkflow.weekKey(new Date(), state.workspace?.timezone || "America/New_York");
 }
 
 function belongsToScope(task, scope = state.view) {
-  return scope === "all-week" ? true : task.category === scope;
+  return matchesOwner(task) && (scope === "all-week" ? true : task.category === scope);
 }
 
 function shouldShowInWeek(task, scope = state.view) {
-  if (!belongsToScope(task, scope) || task.period !== "week") {
+  if (!belongsToScope(task, scope) || task.approval !== "accepted" || task.review_week || task.period !== "week") {
     return false;
   }
 
@@ -423,7 +251,7 @@ function shouldShowInWeek(task, scope = state.view) {
 }
 
 function isArchivedComplete(task, scope = state.view) {
-  return task.completed && belongsToScope(task, scope) && !shouldShowInWeek(task, scope);
+  return task.approval === "accepted" && task.completed && belongsToScope(task, scope) && !shouldShowInWeek(task, scope);
 }
 
 function countThisWeek(scope) {
@@ -431,7 +259,7 @@ function countThisWeek(scope) {
 }
 
 function getOpenWeekTasks() {
-  return state.tasks.filter((task) => belongsToScope(task) && task.period === "week" && !task.completed);
+  return state.tasks.filter((task) => belongsToScope(task) && task.period === "week" && !task.completed && task.approval === "accepted" && !task.review_week);
 }
 
 function getCompletedWeekTasks() {
@@ -439,7 +267,7 @@ function getCompletedWeekTasks() {
 }
 
 function getLaterTasks() {
-  return state.tasks.filter((task) => belongsToScope(task) && task.period === "future" && !task.completed);
+  return state.tasks.filter((task) => belongsToScope(task) && task.period === "future" && !task.completed && task.approval === "accepted" && !task.review_week);
 }
 
 function getArchivedCompletedTasks() {
@@ -517,7 +345,11 @@ function moveTask(taskId, period, placement = {}) {
     return;
   }
 
-  const movedTask = { ...task, period };
+  if (state.preferences.sortBy !== "manual") return;
+  if (task.owner_id !== state.user.id && !isWorkspaceOwner() && period !== task.period) {
+    return void runTaskCommand(task, "patch", { period });
+  }
+  const movedTask = { ...task, period, review_week: null };
   const remainingTasks = state.tasks.filter((item) => item.id !== taskId);
   let insertIndex = remainingTasks.length;
 
@@ -563,23 +395,11 @@ function moveTask(taskId, period, placement = {}) {
 }
 
 function toggleTask(taskId) {
-  const completedAt = new Date().toISOString();
-
-  state.tasks = state.tasks.map((task) => {
-    if (task.id !== taskId) {
-      return task;
-    }
-
-    const completed = !task.completed;
-    return {
-      ...task,
-      completed,
-      completedAt: completed ? completedAt : null,
-    };
-  });
-
-  saveTasks();
-  render();
+  const task = state.tasks.find((task) => task.id === taskId);
+  if (!task || task.approval !== "accepted") return;
+  const previous = task.status;
+  setTaskStatus(task, task.completed ? "todo" : "complete");
+  showToast(previous !== "complete" ? "Task completed" : "Task reopened", "Undo", () => setTaskStatus(state.tasks.find(t => t.id === taskId), previous));
 }
 
 function setView(view) {
@@ -621,7 +441,7 @@ function isMobileLayout() {
 }
 
 function renderTabs() {
-  const tabs = [...state.categories, { id: "all-week", label: "This Week" }];
+  const tabs = [...state.categories.filter(category => !category.archived), { id: "all-week", label: "This Week" }];
 
   elements.viewTabs.replaceChildren();
 
@@ -668,16 +488,8 @@ function updateCategory(categoryId, changes) {
 }
 
 function removeCategory(categoryId) {
-  if (state.categories.length === 1) return;
-
-  const fallbackCategory = state.categories.find((category) => category.id !== categoryId);
-  state.categories = state.categories.filter((category) => category.id !== categoryId);
-  state.tasks = state.tasks.map((task) =>
-    task.category === categoryId ? { ...task, category: fallbackCategory.id } : task,
-  );
-  if (state.view === categoryId) state.view = fallbackCategory.id;
-  saveCategories();
-  saveTasks();
+  updateCategory(categoryId, { archived: true });
+  if (state.view === categoryId) state.view = "all-week";
   render();
   renderCategorySettings();
 }
@@ -738,10 +550,10 @@ function renderCategorySettings() {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "category-remove";
-    remove.textContent = "×";
+    remove.textContent = category.archived ? "↶" : "×";
     remove.disabled = state.categories.length === 1;
-    remove.setAttribute("aria-label", `Remove ${category.label}`);
-    remove.addEventListener("click", () => removeCategory(category.id));
+    remove.setAttribute("aria-label", `${category.archived ? "Restore" : "Archive"} ${category.label}`);
+    remove.addEventListener("click", () => category.archived ? updateCategory(category.id, { archived: false }) : removeCategory(category.id));
     controls.append(remove);
     row.append(name, abbreviation, controls);
     elements.categoryList.append(row);
@@ -750,6 +562,7 @@ function renderCategorySettings() {
 
 function openSettings() {
   renderCategorySettings();
+  renderWorkspaceSettings();
   elements.settingsDialog.showModal();
 }
 
@@ -759,16 +572,18 @@ function closeSettings() {
 
 function renderTask(task, options = {}) {
   const node = elements.taskTemplate.content.firstElementChild.cloneNode(true);
-  const checkbox = node.querySelector("input");
+  const checkbox = node.querySelector(".status-dot");
   const title = node.querySelector(".task-title");
-  const draggable = Boolean(options.draggable ?? !task.completed);
+  const draggable = Boolean(options.draggable ?? !task.completed) && state.preferences.sortBy === "manual" && task.approval === "accepted";
 
   node.classList.toggle("is-complete", task.completed);
   node.classList.toggle("is-dim", options.dim);
   node.classList.toggle("is-draggable", draggable);
   node.dataset.taskId = task.id;
   node.draggable = false;
-  checkbox.checked = task.completed;
+  checkbox.style.setProperty("--status-color", TodoWorkflow.STATUSES[task.status]?.color ?? TodoWorkflow.STATUSES.todo.color);
+  checkbox.title = `${TodoWorkflow.STATUSES[task.status]?.label}. Choose status.`;
+  checkbox.setAttribute("aria-label", `Change status: ${task.text}. Currently ${TodoWorkflow.STATUSES[task.status]?.label}`);
   title.value = options.showCategoryPrefix ? `${getCategoryAbbreviation(task.category)} ${task.text}` : task.text;
   title.dataset.taskId = task.id;
   title.readOnly = Boolean(options.showCategoryPrefix);
@@ -789,14 +604,8 @@ function renderTask(task, options = {}) {
     },
     true,
   );
-  checkbox.addEventListener("change", () => {
-    if (state.suppressToggleTaskId === task.id) {
-      checkbox.checked = task.completed;
-      return;
-    }
-
-    toggleTask(task.id);
-  });
+  installStatusMenu(checkbox, task);
+  appendTaskAccessories(node, task);
   title.addEventListener("input", () => {
     if (title.readOnly) {
       return;
@@ -931,7 +740,7 @@ function startTaskPointerDrag(event, task, node) {
   }
 
   const title = event.target.closest?.(".task-title");
-  if (event.target.closest?.(".task-check")) {
+  if (event.target.closest?.(".task-check, button, a, .task-details, .task-meta, .status-menu")) {
     return;
   }
 
@@ -1072,7 +881,7 @@ function renderSection(title, tasks, options = {}) {
 
   const list = document.createElement("div");
   list.className = "task-list";
-  tasks.forEach((task) =>
+  sortTasks(tasks).forEach((task) =>
     list.append(
       renderTask(task, {
         dim: options.muted || task.completed,
@@ -1104,11 +913,13 @@ function renderSection(title, tasks, options = {}) {
 function renderContent() {
   const openWeekTasks = getOpenWeekTasks();
   const completedWeekTasks = getCompletedWeekTasks();
-  const laterTasks = state.view === "all-week" ? [] : getLaterTasks();
+  const laterTasks = getLaterTasks();
   const archivedCompleted = getArchivedCompletedTasks();
   const canAddInView = state.view !== "all-week";
 
   elements.content.replaceChildren();
+  renderContextQueues();
+  if (state.preferences.viewMode === "board") { renderBoard(); return; }
   elements.content.append(
     renderSection(null, openWeekTasks, {
       week: true,
@@ -1120,16 +931,17 @@ function renderContent() {
     }),
   );
 
-  if (state.view !== "all-week") {
+  {
     elements.content.append(
-      renderSection("Later", laterTasks, {
-        addable: true,
+      renderSection("Next Week", laterTasks, {
+        addable: canAddInView,
         period: "future",
         dropPeriod: "future",
       }),
     );
   }
 
+  renderBacklog();
   elements.content.append(
     renderSection("Complete", archivedCompleted, {
       muted: true,
@@ -1157,12 +969,14 @@ function renderWeatherStamp() {
 }
 
 function render() {
+  closeStatusPicker?.();
   applyPreferences();
   renderTabs();
 
   elements.viewTitle.textContent = "This Week";
   elements.viewContext.textContent = state.view === "all-week" ? "" : getViewLabel();
 
+  renderWorkspaceControls();
   renderContent();
   renderWeatherStamp();
   focusRequestedDraft();
@@ -1310,62 +1124,6 @@ function getEmailForLogin(login) {
   return USERNAME_EMAIL_MAP[normalizedLogin] ?? login;
 }
 
-function unlockApp() {
-  document.body.classList.remove("auth-pending");
-  initializeApp();
-  syncFromRemote();
-}
-
-async function handleAuthSubmit(event) {
-  event.preventDefault();
-  const login = elements.authLogin.value.trim();
-  const email = getEmailForLogin(login);
-  const password = elements.authPassword.value;
-
-  if (!login) {
-    elements.authMessage.textContent = "Enter username";
-    elements.authLogin.focus();
-    return;
-  }
-
-  if (!password) {
-    elements.authMessage.textContent = "Enter a password";
-    elements.authPassword.focus();
-    return;
-  }
-
-  if (!supabaseClient) {
-    elements.authMessage.textContent = "Could not load Supabase";
-    return;
-  }
-
-  elements.authMessage.textContent = "";
-  elements.authSubmit.disabled = true;
-
-  try {
-    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-
-    if (error) {
-      throw error;
-    }
-
-    if (data.user) {
-      state.user = data.user;
-      localStorage.setItem(LOGIN_NAME_STORAGE_KEY, login);
-      unlockApp();
-      return;
-    }
-
-    throw new Error("No user returned");
-  } catch {
-    elements.authMessage.textContent = "Check username/password";
-    elements.authPassword.value = "";
-    elements.authPassword.focus();
-  } finally {
-    elements.authSubmit.disabled = false;
-  }
-}
-
 let appInitialized = false;
 
 function initializeApp() {
@@ -1407,33 +1165,8 @@ function initializeApp() {
   });
 
   window.addEventListener("focus", syncFromRemote);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) syncFromRemote(); });
+  setInterval(() => { if (!document.hidden) syncFromRemote(); }, 60000);
   render();
   fetchWeather();
 }
-
-async function initializeAuth() {
-  elements.root.dataset.theme = state.preferences.theme;
-
-  if (!supabaseClient) {
-    setAuthMode();
-    elements.authMessage.textContent = "Could not load Supabase";
-    return;
-  }
-
-  const { data } = await supabaseClient.auth.getSession();
-  if (data.session?.user) {
-    state.user = data.session.user;
-    unlockApp();
-    return;
-  }
-
-  setAuthMode();
-  elements.authForm.addEventListener("submit", handleAuthSubmit);
-  if (elements.authLogin.value) {
-    elements.authPassword.focus();
-  } else {
-    elements.authLogin.focus();
-  }
-}
-
-initializeAuth();

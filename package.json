@@ -7,8 +7,11 @@
   "scripts": {
     "dev": "python3 -m http.server 1420 --bind 127.0.0.1",
     "build": "node scripts/build-static.mjs",
+    "test:granola": "node --test tests/granola.test.cjs",
     "tauri": "tauri",
-    "tauri:build:signed": "TAURI_SIGNING_PRIVATE_KEY=\"$(cat $HOME/.tauri/todo-updater.key)\" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=\"\" tauri build"
+    "tauri:build:signed": "TAURI_SIGNING_PRIVATE_KEY=\"$(cat $HOME/.tauri/todo-updater.key)\" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=\"\" tauri build",
+    "test:workspace": "node --test tests/workflow.test.cjs",
+    "preview": "node scripts/serve-preview.mjs"
   },
   "repository": {
     "type": "git",

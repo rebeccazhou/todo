@@ -1,0 +1,3 @@
+[functions.slack-todo]
+# Slack webhooks use HMAC signatures; app calls validate their Supabase JWT inside the function.
+verify_jwt = false

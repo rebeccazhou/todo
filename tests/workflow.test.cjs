@@ -1,0 +1,30 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { sort, safeURL, weekKey } = require('../workflow.js');
+const fixtures = [
+  {id:'a',text:'Zulu',status:'waiting',due_date:null,sortOrder:0,createdAt:'2026-01-01'},
+  {id:'b',text:'Alpha',status:'todo',due_date:'2026-12-10',sortOrder:1,createdAt:'2026-03-01'},
+  {id:'c',text:'Beta',status:'backlog',due_date:'2026-12-02',sortOrder:2,createdAt:'2026-02-01'},
+];
+test('sorting preserves manual order and source array', () => {
+  assert.deepEqual(sort(fixtures,'name').map(t=>t.id),['b','c','a']);
+  assert.deepEqual(sort(fixtures,'manual',true).map(t=>t.id),['a','b','c']);
+  assert.deepEqual(fixtures.map(t=>t.id),['a','b','c']);
+});
+test('missing due dates sort last in both directions', () => {
+  assert.deepEqual(sort(fixtures,'due').map(t=>t.id),['c','b','a']);
+  assert.deepEqual(sort(fixtures,'due',true).map(t=>t.id),['b','c','a']);
+});
+test('status order follows the workflow', () => assert.deepEqual(sort(fixtures,'status').map(t=>t.id),['c','b','a']));
+test('only safe URL schemes and Slack message links are accepted', () => {
+  for(const url of ['javascript:alert(1)','data:text/html,x','file:///tmp/a']) assert.equal(safeURL(url),null);
+  assert.equal(safeURL('https://example.com/x',true),null);
+  assert.equal(safeURL('https://team.slack.com.evil.com/archives/C123/p123',true),null);
+  assert.ok(safeURL('https://team.slack.com/archives/C123/p123?thread_ts=123',true));
+});
+test('Monday boundary respects timezone and DST', () => {
+  assert.equal(weekKey('2026-12-07T04:59:59Z','America/New_York'),'2026-11-30');
+  assert.equal(weekKey('2026-12-07T05:00:00Z','America/New_York'),'2026-12-07');
+  assert.equal(weekKey('2026-03-09T03:59:59Z','America/New_York'),'2026-03-02');
+  assert.equal(weekKey('2026-03-09T04:00:00Z','America/New_York'),'2026-03-09');
+});

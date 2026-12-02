@@ -1,0 +1,50 @@
+/* Shared, side-effect-free workflow helpers for the web app and Mac wrapper. */
+(function (root) {
+  const STATUSES = {
+    backlog: { label: 'Backlog', color: '#B8B8B8' },
+    todo: { label: 'To Do', color: '#6AC6DF' },
+    progress: { label: 'In Progress', color: '#DFDF6A' },
+    waiting: { label: 'Waiting', color: '#C26ADF' },
+    complete: { label: 'Complete', color: '#6ADF7C' },
+  };
+  function mondayStart(now) {
+    const date = new Date(now);
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (date.getDay() + 6) % 7);
+    return date;
+  }
+  function weekKey(now, timeZone) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(now)).map(p => [p.type, p.value]));
+    const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+    return date.toISOString().slice(0, 10);
+  }
+  function sort(tasks, by = 'manual', descending = false) {
+    const direction = descending ? -1 : 1;
+    const statuses = Object.keys(STATUSES);
+    return [...tasks].sort((a, b) => {
+      let value = 0;
+      if (by === 'due') {
+        // Unscheduled deadlines remain last in either direction.
+        if (!a.due_date !== !b.due_date) return a.due_date ? -1 : 1;
+        value = (a.due_date || '').localeCompare(b.due_date || '');
+      } else if (by === 'name') value = a.text.localeCompare(b.text, undefined, { sensitivity: 'base' });
+      else if (by === 'status') value = statuses.indexOf(a.status) - statuses.indexOf(b.status);
+      else if (by === 'created') value = a.createdAt.localeCompare(b.createdAt);
+      else if (by === 'updated') value = (a.updated_at || a.createdAt).localeCompare(b.updated_at || b.createdAt);
+      else return a.sortOrder - b.sortOrder;
+      return value * direction || a.sortOrder - b.sortOrder;
+    });
+  }
+  function safeURL(value, slackOnly = false) {
+    try {
+      const url = new URL(value);
+      if (!['http:', 'https:'].includes(url.protocol)) return null;
+      if (slackOnly && !(url.protocol === 'https:' && /^[a-z0-9-]+\.slack\.com$/i.test(url.hostname) && /^\/archives\/[A-Z0-9]+\/p[0-9]+$/.test(url.pathname))) return null;
+      return url.href;
+    } catch { return null; }
+  }
+  const api = { STATUSES, sort, mondayStart, weekKey, safeURL };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.TodoWorkflow = api;
+})(globalThis);
