@@ -6,7 +6,7 @@ A minimal weekly task list shared by the web app and Tauri Mac wrapper, with ind
 
 Release **v0.1.6** deploys the shared workspace and refined minimal UI to [the web app](https://rebeccazhou.github.io/todo/) and the Mac updater. Existing tasks remain private. The migration retains a recovery snapshot in the non-exposed `todo_private.todos_before_workspace` table.
 
-For a fresh installation, run `supabase/schema.sql`, create the owner's Supabase Auth account, and then apply `supabase/migrations/20261202034550_executive_workspace.sql`. Sign in by email (the existing `rz` alias still works). If there are no existing tasks or preferences, choose **Create workspace** after signing in. Additional accounts join through address-bound invitation links; workspace administration is restricted to the owner.
+For a fresh installation, run `supabase/schema.sql`, create the owner's Supabase Auth account, and then apply `supabase/migrations/20261202161450_executive_workspace.sql`. Sign in by email (the existing `rz` alias still works). If there are no existing tasks or preferences, choose **Create workspace** after signing in. Additional accounts join through address-bound invitation links; workspace administration is restricted to the owner.
 
 For the existing installation, coordinate the migration with the web release and replacement Mac build. **Old clients cannot write after this migration:** their full-list upsert/delete protocol is deliberately disabled. Close old clients and preserve any unsynced work before the cutover. Build and distribute the updated Mac wrapper, then migrate and switch both clients together. Do not publish the new frontend against the old schema.
 
