@@ -739,10 +739,10 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 .supporting-link { display: flex; gap: 12px; align-items: baseline; overflow-wrap: anywhere; }
 .supporting-link a { color: var(--text); }
 .discussion-actions, .dialog-actions, .review-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.activity-history summary, .backlog-section > summary { cursor: pointer; color: var(--muted-strong); }
+.activity-history summary, .backlog-section > summary, .archive-section > summary { cursor: pointer; color: var(--muted-strong); }
 .activity-history p { font-size: 12px; color: var(--muted-strong); }
-.backlog-section > summary { font-size: var(--app-font-size); }
-.backlog-section > .task-section { margin-top: 25px; }
+.backlog-section > summary, .archive-section > summary { font-size: var(--app-font-size); }
+.backlog-section > .task-section, .archive-section > .task-section { margin-top: 25px; }
 .attention-section > .section-heading { color: var(--attention-color); }
 .attention-request { color: var(--attention-color); display: grid; gap: 8px; }
 .review-item { display: grid; gap: 8px; font-size: 20px; }
@@ -801,3 +801,5 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 }
 
 .board-task-details > h2 { font-size: 22px; font-weight: 400; margin: 0 0 12px; }
+
+.archive-section { margin-top: 50px; }

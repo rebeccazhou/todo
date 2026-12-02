@@ -128,3 +128,5 @@ Run `npm run preview`, then open [localhost:1421](http://127.0.0.1:1421). It use
 The shareable onboarding handbook is at https://rebeccazhou.github.io/todo/guide.html and is linked from Workspace settings. It uses fictional browser-only practice tasks, explains ownership and approvals, and includes a first-day checklist and print layout. It never connects to workspace data.
 
 The task pane fills the available window width; board columns expand with it while the category rail and list typography retain their original sizing.
+
+Completed tasks remain in their weekly section and board column for fourteen elapsed days after completion, then appear in a collapsed Archive. Archiving retains the original task, notes, links, and activity. Choose another status in Archive to reopen it. Older imported completions without a timestamp remain archived.

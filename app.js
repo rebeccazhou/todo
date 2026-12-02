@@ -230,12 +230,8 @@ function startOfThisWeek() {
   return TodoWorkflow.mondayStart(new Date());
 }
 
-function isCompletedThisWeek(task) {
-  if (!task.completed || !task.completedAt) {
-    return false;
-  }
-
-  return TodoWorkflow.weekKey(task.completedAt, state.workspace?.timezone || "America/New_York") === TodoWorkflow.weekKey(new Date(), state.workspace?.timezone || "America/New_York");
+function isRecentCompletion(task) {
+  return task.completed && !TodoWorkflow.isCompletionArchived(task);
 }
 
 function belongsToScope(task, scope = state.view) {
@@ -247,11 +243,11 @@ function shouldShowInWeek(task, scope = state.view) {
     return false;
   }
 
-  return !task.completed || isCompletedThisWeek(task);
+  return !task.completed || isRecentCompletion(task);
 }
 
 function isArchivedComplete(task, scope = state.view) {
-  return task.approval === "accepted" && task.completed && belongsToScope(task, scope) && !shouldShowInWeek(task, scope);
+  return task.approval === "accepted" && TodoWorkflow.isCompletionArchived(task) && belongsToScope(task, scope);
 }
 
 function countThisWeek(scope) {
@@ -263,7 +259,11 @@ function getOpenWeekTasks() {
 }
 
 function getCompletedWeekTasks() {
-  return state.tasks.filter((task) => shouldShowInWeek(task) && task.completed);
+  return getRecentCompletedTasks("week");
+}
+
+function getRecentCompletedTasks(period) {
+  return state.tasks.filter((task) => belongsToScope(task) && task.approval === "accepted" && !task.review_week && task.period === period && isRecentCompletion(task));
 }
 
 function getLaterTasks() {
@@ -914,7 +914,6 @@ function renderContent() {
   const openWeekTasks = getOpenWeekTasks();
   const completedWeekTasks = getCompletedWeekTasks();
   const laterTasks = getLaterTasks();
-  const archivedCompleted = getArchivedCompletedTasks();
   const canAddInView = state.view !== "all-week";
 
   elements.content.replaceChildren();
@@ -937,17 +936,13 @@ function renderContent() {
         addable: canAddInView,
         period: "future",
         dropPeriod: "future",
+        tailTasks: getRecentCompletedTasks("future"),
       }),
     );
   }
 
   renderBacklog();
-  elements.content.append(
-    renderSection("Complete", archivedCompleted, {
-      muted: true,
-      showCount: true,
-    }),
-  );
+  renderArchive();
 }
 
 function renderWeatherStamp() {

@@ -36,6 +36,13 @@
       return value * direction || a.sortOrder - b.sortOrder;
     });
   }
+  // Archive is a view over retained records, measured from completion, not Monday.
+  function isCompletionArchived(task, now = Date.now()) {
+    if (!task.completed) return false;
+    const completed = Date.parse(task.completedAt ?? task.completed_at ?? '');
+    // Older imported completions without a timestamp already belong in history.
+    return !Number.isFinite(completed) || new Date(now).getTime() - completed >= 14 * 24 * 60 * 60 * 1000;
+  }
   function safeURL(value, slackOnly = false) {
     try {
       const url = new URL(value);
@@ -44,7 +51,7 @@
       return url.href;
     } catch { return null; }
   }
-  const api = { STATUSES, sort, mondayStart, weekKey, safeURL };
+  const api = { STATUSES, sort, mondayStart, weekKey, safeURL, isCompletionArchived };
   if (typeof module !== 'undefined') module.exports = api;
   else root.TodoWorkflow = api;
 })(globalThis);

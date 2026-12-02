@@ -235,7 +235,7 @@ function showToast(message, actionLabel, action) {
   if (!action) toastTimer = setTimeout(() => { toast.hidden = true; }, 6500);
 }
 function setTaskStatus(task, status) {
-  if (!task || task.approval !== 'accepted') return;
+  if (!task || task.approval !== 'accepted' || task.status === status) return;
   const wasComplete = task.completed;
   task.status = status;
   task.completed = status === 'complete';
@@ -541,7 +541,7 @@ async function startSlackConversation(task) {
 
 function renderContextQueues() {
   // Requests directed at me remain visible even when filtering my own tasks.
-  const attention = state.tasks.filter(t => t.attention_to === state.user.id && t.approval === 'accepted');
+  const attention = state.tasks.filter(t => t.attention_to === state.user.id && t.approval === 'accepted' && !TodoWorkflow.isCompletionArchived(t));
   if (attention.length) {
     const section = renderSection('Needs Attention', attention, {}); section.classList.add('attention-section'); elements.content.append(section);
   }
@@ -576,17 +576,27 @@ function renderContextQueues() {
 }
 function renderBacklog() {
   const tasks = state.tasks.filter(t => belongsToScope(t) && t.period === 'backlog' && !t.completed && t.approval === 'accepted');
-  if (!tasks.length && !state.showBacklog) return;
+  const completed = getRecentCompletedTasks('backlog');
+  if (!tasks.length && !completed.length && !state.showBacklog) return;
   const disclosure = el('details', 'backlog-section'); disclosure.open = Boolean(state.backlogOpen);
-  disclosure.addEventListener('toggle', () => { state.backlogOpen = disclosure.open; }); disclosure.append(el('summary', '', `Backlog${tasks.length ? ` ${tasks.length}` : ''}`));
-  disclosure.append(renderSection(null, tasks, { addable: state.view !== 'all-week', period: 'backlog', dropPeriod: 'backlog' })); elements.content.append(disclosure);
+  disclosure.addEventListener('toggle', () => { state.backlogOpen = disclosure.open; }); disclosure.append(el('summary', '', `Backlog${tasks.length + completed.length ? ` ${tasks.length + completed.length}` : ''}`));
+  disclosure.append(renderSection(null, tasks, { addable: state.view !== 'all-week', period: 'backlog', dropPeriod: 'backlog', tailTasks: completed })); elements.content.append(disclosure);
+}
+function renderArchive(tasks = getArchivedCompletedTasks()) {
+  if (!tasks.length) return;
+  const disclosure = el('details', 'archive-section');
+  disclosure.open = Boolean(state.archiveOpen);
+  disclosure.addEventListener('toggle', () => { state.archiveOpen = disclosure.open; });
+  disclosure.append(el('summary', '', `Archive ${tasks.length}`));
+  disclosure.append(renderSection(null, tasks, { muted: true, showCategoryPrefix: state.view === 'all-week' }));
+  elements.content.append(disclosure);
 }
 let boardWeek = 'all';
 function renderBoard() {
   const filter = selectInput([['all', 'Any week'], ['week', 'This Week'], ['future', 'Next Week'], ['backlog', 'Unscheduled']], boardWeek, value => { boardWeek = value; render(); });
   filter.className = 'board-week-filter'; filter.setAttribute('aria-label', 'Board weekly focus'); elements.content.append(filter);
   const board = el('div', 'status-board');
-  const tasks = state.tasks.filter(t => belongsToScope(t) && t.approval === 'accepted' && !t.review_week && (boardWeek === 'all' || t.period === boardWeek));
+  const tasks = state.tasks.filter(t => belongsToScope(t) && t.approval === 'accepted' && !TodoWorkflow.isCompletionArchived(t) && !t.review_week && (boardWeek === 'all' || t.period === boardWeek));
   for (const [status, info] of Object.entries(TodoWorkflow.STATUSES)) {
     const column = el('section', 'board-column'); column.dataset.status = status;
     const heading = el('h2', '', info.label); const dot = el('span', 'mini-dot'); dot.style.background = info.color; heading.prepend(dot); column.append(heading);
@@ -620,13 +630,16 @@ function renderBoard() {
     elements.content.append(panel);
   }
   elements.content.append(board);
+  renderArchive(getArchivedCompletedTasks().filter(t => boardWeek === 'all' || t.period === boardWeek));
 }
 function openLinkedTask() {
   const id = new URL(location.href).searchParams.get('task'); if (!id || state.linkHandled) return;
   const task = state.tasks.find(t => t.id === id); state.linkHandled = true;
   if (!task) { showToast('Task unavailable'); return; }
   state.view = 'all-week'; state.preferences.ownerFilter = 'all'; state.expandedTaskId = task.id;
-  if (task.period === 'backlog' || task.review_week || task.approval !== 'accepted') {
+  if (TodoWorkflow.isCompletionArchived(task)) {
+    state.archiveOpen = true; render();
+  } else if (task.period === 'backlog' || task.review_week || task.approval !== 'accepted') {
     elements.content.prepend(renderSection(null, [task], {}));
   } else render();
 }

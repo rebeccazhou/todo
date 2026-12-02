@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { sort, safeURL, weekKey } = require('../workflow.js');
+const { sort, safeURL, weekKey, isCompletionArchived } = require('../workflow.js');
 const fixtures = [
   {id:'a',text:'Zulu',status:'waiting',due_date:null,sortOrder:0,createdAt:'2026-01-01'},
   {id:'b',text:'Alpha',status:'todo',due_date:'2026-12-10',sortOrder:1,createdAt:'2026-03-01'},
@@ -27,4 +27,18 @@ test('Monday boundary respects timezone and DST', () => {
   assert.equal(weekKey('2026-12-07T05:00:00Z','America/New_York'),'2026-12-07');
   assert.equal(weekKey('2026-03-09T03:59:59Z','America/New_York'),'2026-03-02');
   assert.equal(weekKey('2026-03-09T04:00:00Z','America/New_York'),'2026-03-09');
+});
+
+test('completed tasks archive at fourteen elapsed days, not at the Monday boundary', () => {
+  const task = { completed: true, completedAt: '2026-11-29T17:00:00Z' };
+  assert.equal(isCompletionArchived(task, '2026-11-30T17:00:00Z'), false);
+  assert.equal(isCompletionArchived(task, '2026-12-13T16:59:59.999Z'), false);
+  assert.equal(isCompletionArchived(task, '2026-12-13T17:00:00Z'), true);
+  assert.equal(isCompletionArchived(task, '2026-12-20T17:00:00Z'), true);
+});
+test('reopened tasks leave the archive and completing again starts a new window', () => {
+  assert.equal(isCompletionArchived({completed:false, completedAt:'2026-01-01'}), false);
+  assert.equal(isCompletionArchived({completed:true, completed_at:'2026-12-02T17:00:00Z'}, '2026-12-03T17:00:00Z'), false);
+  assert.equal(isCompletionArchived({completed:true, completedAt:null}), true);
+  assert.equal(isCompletionArchived({completed:true, completedAt:'invalid'}), true);
 });
