@@ -442,7 +442,11 @@ function openTaskActions(task) {
   const dialog = el('dialog', 'workspace-dialog');
   dialog.append(el('h2', '', task.text));
   const name = textInput(task.text, async value => {
-    if (!value.trim()) { name.value = task.text; showToast('Enter a task name'); return; }
+    if (!value.trim()) {
+      if (canDeleteTask(task) && await deleteTask(task)) dialog.close();
+      else name.value = task.text;
+      return;
+    }
     if (value.trim() !== task.text) await runTaskCommand(task, 'patch', { text: value.trim() });
   });
   name.disabled = task.approval !== 'accepted';
@@ -463,7 +467,8 @@ function openTaskActions(task) {
   appendDiscussionActions(dialog, task);
   const actions = el('div', 'dialog-actions');
   if (task.completed && !TodoWorkflow.isCompletionArchived(task) && (task.owner_id === state.user.id || isWorkspaceOwner())) actions.append(button('Archive', 'Archive task', async () => { if (await runTaskCommand(task, 'archive')) dialog.close(); }));
-  actions.append(button('Remove task', 'Remove task', async () => { if (await runTaskCommand(task, 'delete')) dialog.close(); }), button('Close', 'Close task actions', () => dialog.close()));
+  if (canDeleteTask(task)) actions.append(button('Delete', 'Delete task', async () => { if (await deleteTask(task)) dialog.close(); }));
+  actions.append(button('Close', 'Close task actions', () => dialog.close()));
   dialog.append(actions);
   dialog.addEventListener('close', () => dialog.remove()); document.body.append(dialog); dialog.showModal();
 }
@@ -529,6 +534,14 @@ function textInput(value, change, type = 'text') {
   const input = el('input'); input.type = type; input.value = value ?? '';
   input.addEventListener('change', () => change?.(input.value)); return input;
 }
+function canDeleteTask(task) { return task.owner_id === state.user?.id || isWorkspaceOwner(); }
+async function deleteTask(task) {
+  if (!canDeleteTask(task)) return;
+  const result = await runTaskCommand(task, 'delete');
+  if (result && state.expandedTaskId === task.id) state.expandedTaskId = null;
+  render();
+  return result;
+}
 function renderTaskDetails(task) {
   const details = el('section', 'task-details'); details.setAttribute('aria-label', 'Task details'); details.dataset.taskId = task.id;
   const update = (key, value) => runTaskCommand(task, 'patch', { [key]: value });
@@ -584,6 +597,7 @@ function renderTaskDetails(task) {
       references.append(addNote);
     }
   }
+  if (canDeleteTask(task)) references.append(button('Delete', 'Delete task', () => deleteTask(task)));
   details.append(references);
   details.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); state.expandedTaskId = null; render(); } });
   return details;
@@ -724,8 +738,9 @@ function renderBoard() {
     column.addEventListener('dragleave', () => column.classList.remove('drag-over'));
     column.addEventListener('drop', event => { event.preventDefault(); column.classList.remove('drag-over'); const id = event.dataTransfer.getData('text/plain'); setTaskStatus(state.tasks.find(t => t.id === id), status); });
     for (const task of sortTasks(tasks.filter(t => t.status === status))) {
-      const card = el('article', 'board-card'); card.draggable = true;
-      card.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', task.id));
+      const card = el('article', 'board-card'); card.draggable = false;
+      card.addEventListener('pointerdown', event => startTaskPointerDrag(event, task, card, 'board'));
+      card.addEventListener('click', event => { if (state.suppressToggleTaskId === task.id) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
       card.dataset.taskId = task.id;
       const name = createTaskTitleRow(task);
       if (state.preferences.ownerFilter === 'all') name.prepend(ownerSuperscript(task));

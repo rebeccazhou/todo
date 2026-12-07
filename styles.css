@@ -908,3 +908,6 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 .suggestion-context { font-size: 14px; line-height: 1.5; border: 0; resize: none; }
 @media (prefers-reduced-motion: reduce) { .task > .task-title-row { transition: none; } }
 .task.is-draggable .task-title-row .task-title:not(:focus) { cursor: text; }
+
+.board-card { touch-action: pan-y; }
+.board-card.is-dragging { opacity: .45; cursor: grabbing; }

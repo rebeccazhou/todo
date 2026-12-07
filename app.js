@@ -591,10 +591,13 @@ function createTaskTitleRow(task, categoryPrefix = false) {
   title.setAttribute('aria-description', 'Edit task text. Enter saves. Shift F10 opens task actions.');
   title.readOnly = task.approval !== 'accepted';
   let savedText = task.text;
-  title.addEventListener('input', () => { task.text = title.value; sizeTaskTitle(title); });
+  title.addEventListener('input', () => sizeTaskTitle(title));
   title.addEventListener('change', () => {
     const value = title.value.trim();
-    if (!value) { task.text = title.value = savedText; sizeTaskTitle(title); showToast('Enter a task name'); return; }
+    if (!value) {
+      if (canDeleteTask(task)) { void deleteTask(task); return; }
+      title.value = savedText; sizeTaskTitle(title); showToast('Only the task owner can delete this task'); return;
+    }
     task.text = title.value = value;
     if (value !== savedText) { savedText = value; saveTasks(); }
     sizeTaskTitle(title);
@@ -689,8 +692,8 @@ function renderDraftTask(period) {
 }
 
 function clearDropIndicators(root = elements.content) {
-  root.querySelectorAll(".is-drop-target, .is-drop-before, .is-drop-after").forEach((item) => {
-    item.classList.remove("is-drop-target", "is-drop-before", "is-drop-after");
+  root.querySelectorAll(".is-drop-target, .is-drop-before, .is-drop-after, .board-column.drag-over").forEach((item) => {
+    item.classList.remove("is-drop-target", "is-drop-before", "is-drop-after", "drag-over");
   });
 }
 
@@ -738,6 +741,10 @@ function showDropPlacement(clientX, clientY) {
     return;
   }
 
+  if (state.pointerDrag?.mode === 'board') {
+    document.elementsFromPoint(clientX, clientY).find(element => element.classList?.contains('board-column'))?.classList.add('drag-over');
+    return;
+  }
   const section = getDropSectionAtPoint(clientX, clientY);
   if (!section) {
     return;
@@ -751,8 +758,8 @@ function showDropPlacement(clientX, clientY) {
   }
 }
 
-function startTaskPointerDrag(event, task, node) {
-  if (event.button !== 0 || task.completed || event.metaKey || event.ctrlKey || event.altKey) {
+function startTaskPointerDrag(event, task, node, mode = 'list') {
+  if (event.button !== 0 || (task.completed && mode !== 'board') || event.metaKey || event.ctrlKey || event.altKey) {
     return;
   }
 
@@ -763,6 +770,7 @@ function startTaskPointerDrag(event, task, node) {
 
   state.pointerDrag = {
     taskId: task.id,
+    mode,
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
@@ -817,29 +825,27 @@ function moveTaskPointerDrag(event) {
 
 function finishTaskPointerDrag(event) {
   const drag = state.pointerDrag;
-  if (!drag || event.pointerId !== drag.pointerId) {
-    return;
-  }
-
-  const wasActive = drag.active;
-  if (wasActive) {
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  let drop;
+  if (drag.active) {
     event.preventDefault();
-    const section = getDropSectionAtPoint(event.clientX, event.clientY);
-    if (section) {
-      const period = section.dataset.dropPeriod;
-      const placement = getDropPlacement(event.clientX, event.clientY, section, period, drag.taskId);
-      moveTask(drag.taskId, period, placement);
-    }
-
-    state.suppressToggleTaskId = drag.taskId;
-    setTimeout(() => {
-      if (state.suppressToggleTaskId === drag.taskId) {
-        state.suppressToggleTaskId = null;
+    if (drag.mode === 'board') {
+      const column = document.elementsFromPoint(event.clientX, event.clientY).find(element => element.classList?.contains('board-column'));
+      if (column) drop = () => setTaskStatus(state.tasks.find(task => task.id === drag.taskId), column.dataset.status);
+    } else {
+      const section = getDropSectionAtPoint(event.clientX, event.clientY);
+      if (section) {
+        const period = section.dataset.dropPeriod;
+        const placement = getDropPlacement(event.clientX, event.clientY, section, period, drag.taskId);
+        drop = () => moveTask(drag.taskId, period, placement);
       }
-    }, 80);
+    }
+    state.suppressToggleTaskId = drag.taskId;
+    setTimeout(() => { if (state.suppressToggleTaskId === drag.taskId) state.suppressToggleTaskId = null; }, 80);
   }
-
+  // Release capture before a status update replaces the dragged card.
   cleanupTaskPointerDrag();
+  drop?.();
 }
 
 function cancelTaskPointerDrag() {
