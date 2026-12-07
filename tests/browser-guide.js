@@ -1,0 +1,37 @@
+async page => {
+  page.setDefaultTimeout(10000);
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  const check=(x,m)=>{if(!x)throw Error(m)};
+  const editor=page.locator('#demo-title');
+  await editor.fill('Compare flight options');await editor.press('Enter');
+  await page.locator('#demo-list .demo-details-toggle').click();
+  check(await page.locator('#demo-details').isVisible(),'Details did not open');
+  await page.locator('#demo-list .demo-details-toggle').click();
+  check(!await page.locator('#demo-details').isVisible(),'Details did not close');
+  await editor.fill('');await editor.press('Escape');check(await editor.inputValue()==='Compare flight options','Escape did not cancel clearing');
+  await page.getByRole('button',{name:'Board',exact:true}).click();
+  const card=page.locator('.demo-card');await card.scrollIntoViewIfNeeded();
+  const source=await card.boundingBox(),target=await page.locator('.demo-column[data-status="waiting"]').boundingBox();
+  await page.mouse.move(source.x+5,source.y+5);await page.mouse.down();await page.mouse.move(target.x+target.width/2,target.y+70,{steps:12});await page.mouse.up();
+  await page.locator('.demo-column[data-status="waiting"] .demo-card').waitFor();
+  check(await page.locator('.demo-card textarea').inputValue()==='Compare flight options','Board lost edited name');
+  await page.locator('.demo-card').focus();await page.keyboard.press('Alt+ArrowLeft');
+  await page.locator('.demo-column[data-status="progress"] .demo-card').waitFor();
+  await page.waitForTimeout(100);
+  await page.locator('.demo-card .demo-details-toggle').click();await page.locator('#demo-delete').click();
+  check(await page.getByRole('button',{name:'Restore example',exact:true}).isVisible(),'Delete did not reveal restore');
+  await page.getByRole('button',{name:'Restore example',exact:true}).click();
+  await page.getByRole('button',{name:'List',exact:true}).click();
+  await editor.fill('');await editor.press('Tab');check(await page.locator('#demo-restore').isVisible(),'Clearing the title did not delete');
+  await page.locator('#demo-restore').click();
+  await page.getByRole('button',{name:'In Progress. Change practice task status',exact:true}).click();
+  await page.getByRole('menuitemradio',{name:'Complete',exact:true}).click();
+  check((await page.locator('#demo-feedback').innerText()).includes('Complete'),'Dot menu failed');
+  await page.setViewportSize({width:390,height:844});await page.reload();
+  await page.locator('.practice').scrollIntoViewIfNeeded();
+  check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mobile page overflows');
+  await page.screenshot({path:'output/playwright/guide-task-controls-mobile.png'});
+  await page.setViewportSize({width:1280,height:900});await page.reload();await page.locator('.practice').scrollIntoViewIfNeeded();
+  await page.screenshot({path:'output/playwright/guide-task-controls-desktop.png'});
+  check(!errors.length,errors.join('; '));return 'PASS: editing, Escape, open/close details, Delete, blank-title deletion, restore, pointer and keyboard board moves, status picker, mobile width';
+}

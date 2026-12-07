@@ -740,7 +740,10 @@ function renderBoard() {
     for (const task of sortTasks(tasks.filter(t => t.status === status))) {
       const card = el('article', 'board-card'); card.draggable = false;
       card.addEventListener('pointerdown', event => startTaskPointerDrag(event, task, card, 'board'));
-      card.addEventListener('click', event => { if (state.suppressToggleTaskId === task.id) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+      card.addEventListener('click', event => {
+        if (state.suppressToggleTaskId === task.id) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+        if (!event.target.closest('textarea, input, button, a')) toggleTaskDetails(task);
+      }, true);
       card.dataset.taskId = task.id;
       const name = createTaskTitleRow(task);
       if (state.preferences.ownerFilter === 'all') name.prepend(ownerSuperscript(task));

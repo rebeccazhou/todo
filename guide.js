@@ -11,11 +11,62 @@
   };
   let current = 'progress';
   let view = 'list';
+  let taskText = 'Compare hotel options', deleted = false, expanded = false, suppressClick = false;
   const row = document.querySelector('#demo-row');
   const dot = document.querySelector('#demo-dot');
   const menu = document.querySelector('#demo-status-menu');
   const board = document.querySelector('#demo-board');
   const feedback = document.querySelector('#demo-feedback');
+  const details = document.querySelector('#demo-details');
+  const restore = document.querySelector('#demo-restore');
+  function sizeEditor(editor) {
+    const context = document.createElement('canvas').getContext('2d');
+    context.font = getComputedStyle(editor).font;
+    editor.style.width = `${Math.ceil(Math.max(1, ...editor.value.split('\n').map(line => context.measureText(line).width))) + 6}px`;
+    editor.style.height = 'auto'; editor.style.height = `${editor.scrollHeight + 2}px`;
+  }
+  function updateDetails() {
+    details.hidden = !expanded || deleted;
+    document.querySelectorAll('.demo-details-toggle').forEach(button => {
+      button.setAttribute('aria-expanded', String(expanded));
+      button.setAttribute('aria-label', `${expanded ? 'Close' : 'Open'} practice task details`);
+    });
+  }
+  function updateVisibility() {
+    document.querySelector('#demo-list').hidden = view !== 'list' || deleted;
+    board.hidden = view !== 'board' || deleted;
+    restore.hidden = !deleted;
+    updateDetails();
+  }
+  function deleteExample() {
+    deleted = true; expanded = false; closeMenu(); renderBoard(); updateVisibility();
+    feedback.textContent = 'Example deleted.'; restore.focus({ preventScroll: true });
+  }
+  function bindEditor(editor) {
+    editor.addEventListener('input', () => sizeEditor(editor));
+    editor.addEventListener('change', () => {
+      const value = editor.value.trim();
+      if (!value) { deleteExample(); return; }
+      taskText = value;
+      document.querySelectorAll('.demo-title').forEach(title => { title.value = value; sizeEditor(title); });
+    });
+    editor.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); editor.blur(); }
+      if (event.key === 'Escape') { event.preventDefault(); editor.value = taskText; sizeEditor(editor); editor.blur(); }
+    });
+    requestAnimationFrame(() => sizeEditor(editor));
+  }
+  function bindToggle(button) {
+    button.addEventListener('click', () => { if (!suppressClick && !deleted) { expanded = !expanded; updateDetails(); } });
+  }
+  bindEditor(document.querySelector('#demo-title'));
+  bindToggle(document.querySelector('.demo-details-toggle'));
+  document.querySelector('#demo-delete').addEventListener('click', deleteExample);
+  restore.addEventListener('click', () => {
+    deleted = false; expanded = false; taskText = 'Compare hotel options';
+    const editor = document.querySelector('#demo-title'); editor.value = taskText;
+    setStatus('progress'); updateVisibility(); requestAnimationFrame(() => sizeEditor(editor));
+  });
   const makeDot = (key, className = 'reference-dot') => {
     const swatch = document.createElement('span');
     swatch.className = className;
@@ -38,7 +89,7 @@
     menu.querySelectorAll('button').forEach(button => button.setAttribute('aria-checked', String(button.dataset.status === key)));
     feedback.textContent = `Practice task status: ${statuses[key].label}.`;
     renderBoard();
-    if (focusCard) board.querySelector('.demo-card').focus({ preventScroll: true });
+    if (focusCard) board.querySelector('.demo-card')?.focus({ preventScroll: true });
   }
   for (const key of keys) {
     const button = document.createElement('button');
@@ -74,6 +125,7 @@
   document.addEventListener('pointerdown', event => { if (!row.contains(event.target)) closeMenu(); });
   function renderBoard() {
     board.replaceChildren();
+    if (deleted) return;
     for (const key of keys) {
       const column = document.createElement('section');
       column.className = 'demo-column';
@@ -82,30 +134,42 @@
       const heading = document.createElement('h4');
       heading.append(makeDot(key), document.createTextNode(statuses[key].label));
       column.append(heading);
-      column.addEventListener('dragover', event => {
-        if (!event.dataTransfer.types.includes('application/x-todo-practice')) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        column.classList.add('is-drop-target');
-      });
-      column.addEventListener('dragleave', event => { if (!column.contains(event.relatedTarget)) column.classList.remove('is-drop-target'); });
-      column.addEventListener('drop', event => {
-        if (event.dataTransfer.getData('application/x-todo-practice') !== 'sample') return;
-        event.preventDefault();
-        setStatus(key, true);
-      });
       if (key === current) {
-        const card = document.createElement('button');
-        card.type = 'button';
+        const card = document.createElement('article');
+        card.tabIndex = 0;
         card.className = `demo-card${key === 'complete' ? ' is-complete' : ''}`;
-        card.draggable = true;
-        card.setAttribute('aria-label', `EA: Compare hotel options. ${statuses[key].label}. Alt plus left or right arrow changes status.`);
-        card.innerHTML = '<sup>EA</sup>Compare hotel options';
-        card.addEventListener('dragstart', event => {
-          event.dataTransfer.setData('application/x-todo-practice', 'sample');
-          event.dataTransfer.effectAllowed = 'move';
+        card.draggable = false;
+        card.setAttribute('aria-label', `EA: ${taskText}. ${statuses[key].label}. Alt plus left or right arrow changes status.`);
+        const titleRow = document.createElement('div'); titleRow.className = 'demo-title-row';
+        const owner = document.createElement('sup'); owner.textContent = 'EA';
+        const editor = document.createElement('textarea'); editor.className = 'demo-title'; editor.rows = 1; editor.value = taskText; editor.setAttribute('aria-label', 'Practice task name'); bindEditor(editor);
+        const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'demo-details-toggle'; bindToggle(toggle);
+        titleRow.append(owner, editor, toggle); card.append(titleRow);
+        card.addEventListener('click', event => {
+          if (suppressClick || event.target.closest('textarea,button')) return;
+          expanded = !expanded; updateDetails();
         });
-        card.addEventListener('dragend', () => board.querySelectorAll('.is-drop-target').forEach(target => target.classList.remove('is-drop-target')));
+        card.addEventListener('pointerdown', event => {
+          if (event.button !== 0 || event.target.closest('textarea') || suppressClick) return;
+          const x = event.clientX, y = event.clientY, pointer = event.pointerId;
+          let dragging = false;
+          const clearTargets = () => board.querySelectorAll('.is-drop-target').forEach(node => node.classList.remove('is-drop-target'));
+          const move = event => {
+            if (event.pointerId !== pointer) return;
+            if (!dragging && Math.hypot(event.clientX - x, event.clientY - y) < 8) return;
+            event.preventDefault(); dragging = true; card.classList.add('is-dragging'); clearTargets();
+            document.elementsFromPoint(event.clientX, event.clientY).find(node => node.classList?.contains('demo-column') && board.contains(node))?.classList.add('is-drop-target');
+          };
+          const finish = event => {
+            if (event.pointerId !== pointer) return;
+            const target = event.type === 'pointerup' && dragging && document.elementsFromPoint(event.clientX, event.clientY).find(node => node.classList?.contains('demo-column') && board.contains(node));
+            card.removeEventListener('pointermove', move); card.removeEventListener('pointerup', finish); card.removeEventListener('pointercancel', finish);
+            card.releasePointerCapture?.(pointer); card.classList.remove('is-dragging'); clearTargets();
+            if (dragging) { suppressClick = true; setTimeout(() => { suppressClick = false; }, 80); }
+            if (target) setStatus(target.dataset.status, true);
+          };
+          card.setPointerCapture?.(pointer); card.addEventListener('pointermove', move); card.addEventListener('pointerup', finish); card.addEventListener('pointercancel', finish);
+        });
         card.addEventListener('keydown', event => {
           if (!event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
           event.preventDefault();
@@ -116,16 +180,17 @@
       }
       board.append(column);
     }
+    updateDetails();
   }
   document.querySelectorAll('[data-demo-view]').forEach(button => button.addEventListener('click', () => {
     view = button.dataset.demoView;
     closeMenu();
-    document.querySelector('#demo-list').hidden = view !== 'list';
-    board.hidden = view !== 'board';
+    updateVisibility();
+    requestAnimationFrame(() => document.querySelectorAll('.demo-title').forEach(sizeEditor));
     document.querySelectorAll('[data-demo-view]').forEach(choice => choice.setAttribute('aria-pressed', String(choice.dataset.demoView === view)));
     document.querySelector('#demo-instruction').textContent = view === 'board'
-      ? 'Drag the sample card to another column. With the card focused, Alt + left/right arrow works too. On a small screen, scroll the board sideways or switch to List.'
-      : 'Click the dot, then select a color to change the status. The title slides aside while the choices are open. Press Escape or click outside to close them without changing the status.';
+      ? 'Drag from the card’s empty space or padding into another column. Click its text to edit, or click beside the text to open details. With the card focused, Alt + left/right arrow changes status.'
+      : 'Click the text to edit it, the blank space to its right to open details, or the dot to choose a status.';
   }));
   document.querySelector('#print-guide').addEventListener('click', () => window.print());
   setStatus(current);

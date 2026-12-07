@@ -6,9 +6,9 @@
   <meta name="description" content="Instructions for Rebecca’s executive assistant: account access, task ownership, approvals, weekly planning, and task details.">
   <title>To Do · EA guide</title>
   <link rel="icon" href="app-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="guide.css?v=3eadd0b665">
+  <link rel="stylesheet" href="guide.css?v=c5349a411a">
   <script src="workflow.js" defer></script>
-  <script src="guide.js?v=8e39e289c6" defer></script>
+  <script src="guide.js?v=39c8c2e6d4" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#start">Skip to the instructions</a>
@@ -20,7 +20,7 @@
     <h1>Using To Do as Rebecca’s EA</h1>
     <nav class="section-nav" aria-label="Guide sections">
       <a href="#start">Account access and new tasks</a>
-      <a href="#practice">Task status</a>
+      <a href="#practice">Practice task controls</a>
       <a href="#working-together">Ownership and approvals</a>
       <a href="#weekly">Weekly planning and archive</a>
       <a href="#reference">Task details and settings</a>
@@ -30,27 +30,29 @@
       <h2 id="start-title">Account access and creating tasks</h2>
       <ol class="steps">
         <li><p>Open Rebecca’s invitation link and sign in with the exact email address she invited. If you need an account, choose <strong>Create an account</strong>. If email confirmation is required, confirm your email, then return to the invitation link and sign in. Invitations expire after seven days and work once. If you see “No workspace access,” ask Rebecca for a fresh invitation; you are joining her workspace rather than creating a separate one.</p></li>
-        <li><p>Choose <strong>Mine</strong> to see your tasks, <strong>Rebecca</strong> to see her tasks that are shared with you, or <strong>All</strong> to see everything you can access. In All view, the superscript <sup>RZ</sup> identifies Rebecca as the task’s owner and <sup>EA</sup> identifies the assistant. If Rebecca’s view is empty, ask her to share the relevant tasks before creating copies of them.</p></li>
+        <li><p>Choose <strong>Mine</strong> to see your tasks, <strong>Rebecca</strong> to see her tasks that are shared with you, or <strong>All</strong> to see everything you can access. In All view, the superscript <sup>RZ</sup> identifies Rebecca as the task’s owner and <sup>EA</sup> identifies the assistant. <strong>Shared</strong> controls access; the owner filter controls whose tasks appear. Mine only shows tasks assigned to you, even when Rebecca’s tasks are shared. If her tasks are missing from Rebecca or All, ask her to check their visibility.</p></li>
         <li><p>To add a task, select its owner’s view and a specific category, click the blank task line under <strong>This Week</strong> or <strong>Next Week</strong>, type the task name, and press <kbd>Enter</kbd>. The all-category This Week view is an overview; select a category to use quick-add. The approval rules for tasks you create for Rebecca are explained below.</p></li>
-        <li><p>Click task text to edit it directly. Click the empty space to its right to open task details. Assignee, Visibility, Weekly focus, and an optional due date are shown directly. Click the empty space again, or press Escape, to close details. Right-click the task text for additional actions.</p></li>
+        <li><p>Click task text to edit it directly; press Enter or click away to save. Click the empty space to its right to open task details. Assignee, Visibility, Weekly focus, and an optional due date are shown directly. Click the empty space again, or press Escape, to close details. Right-click the task text for additional actions.</p></li>
       </ol>
     </section>
 
     <section id="practice" class="chapter" aria-labelledby="practice-title">
-      <h2 id="practice-title">Changing task status</h2>
-      <p>You can try the status controls here with a fictional task. This example does not read or change your workspace.</p>
+      <h2 id="practice-title">Practice task controls</h2>
+      <p>Try editing, opening details, deleting, and changing status with this fictional task. This example does not read or change your workspace.</p>
       <div class="practice" aria-label="Practice task, no workspace changes">
         <div class="practice-bar"><span>Example task</span><div class="view-switch" role="group" aria-label="Practice view"><button type="button" data-demo-view="list" aria-pressed="true">List</button><button type="button" data-demo-view="board" aria-pressed="false">Board</button></div></div>
         <div id="demo-list" class="demo-list">
           <div class="demo-row" id="demo-row">
             <button type="button" id="demo-dot" class="demo-dot" aria-label="Change practice task status" aria-haspopup="menu" aria-expanded="false"></button>
             <div id="demo-status-menu" class="demo-status-menu" role="menu" aria-label="Practice task status" aria-orientation="horizontal" hidden></div>
-            <div class="demo-title"><sup>EA</sup>Compare hotel options</div>
+            <div class="demo-title-row"><sup>EA</sup><textarea id="demo-title" class="demo-title" rows="1" aria-label="Practice task name">Compare hotel options</textarea><button type="button" class="demo-details-toggle" aria-label="Open practice task details" aria-expanded="false"></button></div>
           </div>
         </div>
         <div id="demo-board" class="demo-board" aria-label="Practice board" hidden></div>
+        <div id="demo-details" class="demo-details" aria-label="Practice task details" hidden><button type="button" id="demo-delete">Delete</button></div>
+        <button type="button" id="demo-restore" hidden>Restore example</button>
         <p id="demo-feedback" class="demo-feedback" role="status">Practice task status: In Progress.</p>
-        <p id="demo-instruction">Click the dot, then select a color to change the status. The title slides aside while the choices are open. Press Escape or click outside to close them without changing the status.</p>
+        <p id="demo-instruction">Click the text to edit it, the blank space to its right to open details, or the dot to choose a status.</p>
       </div>
       <ul id="status-reference" class="status-reference" aria-label="Status colors"></ul>
     </section>
@@ -61,7 +63,7 @@
       <p>If you want to record a task for Rebecca without adding it to her weekly commitments, switch to Rebecca, choose a category, and add it to Backlog. If Backlog is hidden, open Workspace settings and choose Open Backlog. A task added there is accepted but unscheduled.</p>
       <p>If you want to add a task to Rebecca’s This Week or Next Week list, switch to Rebecca before creating it. Your new task appears in <strong>Awaiting approval</strong> for you and in her <strong>Inbox</strong>. Rebecca can accept it into either week, put it in Backlog, delegate it, or dismiss it. The task becomes active after she accepts it; moving a pending task on the board cannot bypass approval.</p>
       <p>To suggest a different week for an existing task owned by Rebecca, open its details and change <strong>Weekly focus</strong>. This creates a proposal and leaves the current schedule in place until she approves it. This rule also applies when you propose which week to use for one of her Monday Review tasks.</p>
-      <p>Rebecca changes the owner of an existing task. For a handoff, ask her to reassign the original task rather than create a copy. Reassignment preserves its weekly focus, due date, status, and history.</p>
+      <p>Rebecca changes the owner of an existing task. For a handoff, ask her to reassign the original task rather than create a copy. In task details, she chooses the new <strong>Assignee</strong>. Reassignment preserves its weekly focus, due date, status, notes, links, and history. Switch owner filters to see it under the new assignee.</p>
       <p>When you need Rebecca’s input but are still responsible for the work, right-click the name of an accepted shared task, choose <strong>Request attention</strong>, select Rebecca, and write the question you need answered—for example, “Which of these three hotels should I book?” Save the request. A pink flag brings the task into her <strong>Needs Attention</strong> section without changing its owner or status. Either the requester or recipient can resolve the flag. Use Waiting as well if the task is blocked while you wait for the answer.</p>
     </section>
 
@@ -77,14 +79,18 @@
       <h2 id="reference-title">Task details and settings</h2>
       <section class="reference-topic" aria-labelledby="board-title">
         <h3 id="board-title">Board view and sorting</h3>
-        <p>Use the column icon to switch to Board. Its five columns represent status; drag a card between them to change its status while keeping its owner, weekly focus, and due date. Filter the board by owner and weekly focus, or click the empty space beside a card’s text to open its details.</p>
+        <p>Use the column icon to switch to Board. Its five columns represent status; drag from a card’s empty space or padding into another column to change its status while keeping its owner, weekly focus, and due date. Filter the board by owner and weekly focus, or click the empty space beside a card’s text to open its details.</p>
         <p>In Workspace settings, use Task sorting to choose Manual, Status, Due date, Name, Recently added, or Recently updated. Sorting applies within each weekly section, and tasks without a due date sort last when sorting by due date. Manual restores your saved arrangement and enables list dragging. Your view and sorting preferences are independent of Rebecca’s.</p>
         <p>For keyboard controls, press Enter or Space on a status dot, use the arrow keys to move between choices, and press Escape to close them. With a board card focused, Alt + left/right arrow moves it between adjacent columns. The task text remains directly editable in either view.</p>
       </section>
       <section class="reference-topic" aria-labelledby="notes-title">
         <h3 id="notes-title">Notes, supporting links, and activity</h3>
-        <p>Use the notes field for the task’s brief, relevant context, and next step. To attach a reference, open task details, choose <strong>+ Add link</strong>, enter its label and URL, and save it. Links in task details use short source names such as Granola, Doc, and Slack; their full labels remain available when editing them.</p>
-        <p>Right-click a task name, or focus it and press Shift + F10, to rename it, move it to another category, edit or remove a supporting link, manage its Slack discussion, request attention, or remove the task.</p>
+        <p>Use the notes field for the task’s brief, relevant context, and next step. To attach a reference, open task details, choose <strong>+ Link</strong>, enter its label and URL, and save it. Links in task details use short source names such as Granola, Doc, and Slack; their full labels remain available when editing them.</p>
+        <p>Right-click a task name, or focus it and press Shift + F10, to rename it, move it to another category, edit or remove a supporting link, manage its Slack discussion, or request attention.</p>
+      </section>
+      <section class="reference-topic" aria-labelledby="delete-title">
+        <h3 id="delete-title">Deleting a task</h3>
+        <p>For a task you own, open its details and choose <strong>Delete</strong>. You can also erase the whole task title and press Enter or click away. Press Escape before leaving the title to cancel an edit. To keep a record of finished work, mark it Complete and use Archive instead.</p>
       </section>
       <section class="reference-topic" aria-labelledby="slack-title">
         <h3 id="slack-title">Slack discussions</h3>
