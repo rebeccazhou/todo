@@ -147,7 +147,7 @@
     list.replaceChildren();
     if (!visible.length) {
       const empty = label('div', '', 'inbox-empty');
-      empty.append(label('p', reviewFilter === 'reviewed' ? 'Nothing reviewed yet.' : apiKey ? 'You’re caught up.' : 'Connect Granola to get started.', 'inbox-empty-title'));
+      empty.append(label('p', reviewFilter === 'reviewed' ? 'Nothing reviewed yet.' : apiKey ? 'Nothing to review.' : 'Connect Granola to get started.', 'inbox-empty-title'));
       list.append(empty);
     }
     for (const item of visible) {
@@ -179,6 +179,12 @@
       title.className = 'suggestion-text'; title.rows = 2; title.value = item.text; title.setAttribute('aria-label', 'Suggested todo');
       title.addEventListener('input', () => { item.text = title.value; storage(); });
       card.append(title);
+      let actionDetails;
+      if (item.details) {
+        actionDetails = document.createElement('textarea'); actionDetails.className = 'detail-notes suggestion-context'; actionDetails.rows = 1; actionDetails.value = item.details; actionDetails.setAttribute('aria-label', 'Action details');
+        actionDetails.addEventListener('input', () => { item.details = actionDetails.value; storage(); resizeTextArea(actionDetails); });
+        card.append(actionDetails); requestAnimationFrame(() => resizeTextArea(actionDetails));
+      }
       requestAnimationFrame(() => resizeTextArea(title));
       const match = logic.matchTask(item.text, ownTasks());
       const duplicateSuggestion = suggestions.find(other => other.id !== item.id && other.status === 'pending' && logic.normalize(other.text) === logic.normalize(item.text) && suggestions.indexOf(other) < suggestions.indexOf(item));
@@ -196,7 +202,7 @@
       period.value = item.period || 'week';
       period.addEventListener('change', () => { item.period = period.value; storage(); });
       const visibility = choiceInput('Suggestion visibility', [['shared', 'Shared'], ['private', 'Private']], item.visibility || 'shared', value => { item.visibility = value; storage(); renderSuggestions(true); }, false, item.id);
-      const add = label('button', unsavedTask ? 'Retry save' : match?.exact || duplicateSuggestion ? 'Already tracked' : match ? 'Accept as separate task' : 'Accept', 'suggestion-accept'); add.type = 'button';
+      const add = label('button', unsavedTask ? 'Retry save' : match?.exact || duplicateSuggestion ? 'Already tracked' : match ? 'Accept as separate task' : item.ownership === 'unspecified' ? 'Accept as mine' : 'Accept', 'suggestion-accept'); add.type = 'button';
       add.disabled = Boolean((match?.exact && !unsavedTask) || duplicateSuggestion || !category.value);
       add.addEventListener('click', async () => {
         if (accepting || item.status !== 'pending') return;
@@ -205,16 +211,18 @@
         if (!text || !category.value || (logic.matchTask(text, ownTasks())?.exact && !existing)) { renderSuggestions(true); return; }
         accepting = true; add.disabled = true; add.textContent = 'Saving…';
         category.disabled = true; period.disabled = true; title.disabled = true; clear.disabled = true;
+        if (actionDetails) actionDetails.disabled = true;
         visibility.querySelectorAll('button').forEach(choice => { choice.disabled = true; });
         const startedFor = account;
         try {
           if (!existing) {
             const task = createTask(text, category.value, period.value);
+            task.notes = item.details || '';
             task.owner_id = state.user.id; task.visibility = item.visibility || 'shared'; task.approval = 'accepted';
             task.supporting_links = source ? [{ label: item.meetingTitle || 'Granola note', url: source }] : [];
             item.taskId = task.id; state.tasks.push(task); storage(); saveTasks();
           } else {
-            Object.assign(existing, { text, category: category.value, period: period.value, visibility: item.visibility || 'shared' });
+            Object.assign(existing, { text, category: category.value, period: period.value, visibility: item.visibility || 'shared', notes: item.details || existing.notes || '' });
             saveTasks();
           }
           await flushRemoteTasks();

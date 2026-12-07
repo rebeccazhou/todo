@@ -41,8 +41,10 @@ test('owner headings end at the next peer heading', () => {
   const notes = '## Rebecca’s action items\n- Send launch deck\n## Jordan\n- Review legal\n## Decisions\n- Defer hiring';
   assert.deepEqual(extractActions(notes, ['Rebecca']).map(x => x.text), ['Send launch deck']);
 });
-test('first person and unassigned actions never imply ownership', () => {
-  assert.deepEqual(extractActions('## Next steps\n- I will review the deck\n- Send forecast\n', ['Rebecca']), []);
+test('unassigned next steps are offered for review without inferring first-person ownership', () => {
+  const actions = extractActions('## Next steps\n- I will review the deck\n- Send forecast\n', ['Rebecca']);
+  assert.deepEqual(actions.map(x => x.text), ['Send forecast']);
+  assert.equal(actions[0].ownership, 'unspecified');
   assert.deepEqual(extractActions('- Rebecca: review deck', []), []);
 });
 test('only official HTTPS Granola note URLs can become links', () => {
@@ -65,7 +67,7 @@ test('sync endpoint validates identity and returns attributed actions with pagin
     fetch: async (url, options) => {
       calls.push({ url: String(url), auth: options.headers.Authorization });
       if (String(url).includes('/notes?')) return Response.json({ notes: [{ id: 'not_example' }], hasMore: true, cursor: 'next-page' });
-      return Response.json({ id: 'not_example', title: 'Planning', summary_markdown: '- Rebecca: Send the plan\n- Maya: Update budget', web_url: 'https://notes.granola.ai/d/test', created_at: '2026-12-01T12:00:00Z' });
+      return Response.json({ id: 'not_example', title: 'Planning', summary_markdown: '- Rebecca: Send the plan\n- Maya: Update budget\n## Next Steps\n- Confirm the workshop\n  Check the date with the team.', web_url: 'https://notes.granola.ai/d/test', created_at: '2026-12-01T12:00:00Z' });
     },
   };
   let source = fs.readFileSync('supabase/functions/granola-suggestions/index.ts', 'utf8').replace(/^import .*;\n/gm, '');
@@ -76,10 +78,27 @@ test('sync endpoint validates identity and returns attributed actions with pagin
   const result = await handler(new Request('https://test.invalid', { method: 'POST', headers: { Authorization: 'Bearer fake-session' }, body: JSON.stringify({ apiKey: 'fake-granola-key', aliases: ['Rebecca'] }) }));
   const data = await result.json();
   assert.equal(result.status, 200);
-  assert.equal(data.suggestions.length, 1);
+  assert.equal(data.suggestions.length, 2);
   assert.equal(data.suggestions[0].text, 'Send the plan');
   assert.equal(data.suggestions[0].meetingId, 'not_example');
+  assert.equal(data.suggestions[1].ownership, 'unspecified');
+  assert.equal(data.suggestions[1].details, 'Check the date with the team.');
   assert.equal(data.cursor, 'next-page');
   assert.ok(calls.every(call => call.auth === 'Bearer fake-granola-key'));
   assert.equal(JSON.stringify(data).includes('fake-granola-key'), false);
+});
+
+test('Next Steps retains each action with its paragraph and nested context', () => {
+  const result = extractActions('### Next Steps\n\n- **Send a partner a follow-up note next week**\n\n  Thank them and request product feedback.\n- **Send the advisor a business recap**\n\n  They will share it with their team.\n  - Include the current plan\n### Decisions\n- Keep the budget unchanged', ['Rebecca']);
+  assert.deepEqual(result.map(x => x.text), ['Send a partner a follow-up note next week', 'Send the advisor a business recap']);
+  assert.equal(result[0].details, 'Thank them and request product feedback.');
+  assert.match(result[1].details, /Include the current plan/);
+  assert.ok(result.every(x => x.ownership === 'unspecified'));
+});
+test('explicit other owners and completed items stay out of personal review', () => {
+  const notes = '## Action items\n- Maya: Send deck\n- Sam will share the materials\n- [x] Send the completed recap\n- Confirm dates\n## Maya’s next steps\n- Prepare the invoice';
+  assert.deepEqual(extractActions(notes, ['Rebecca']).map(x => x.text), ['Confirm dates']);
+});
+test('a longer next step flags a short existing task as a possible match', () => {
+  assert.equal(matchTask('Send A24 a follow-up note next week', [{ text: 'A24 follow-up' }]).exact, false);
 });

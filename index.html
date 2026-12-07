@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Personal To Do List</title>
-    <link rel="stylesheet" href="styles.css?v=20261207-archive" />
+    <link rel="stylesheet" href="styles.css?v=20261207-granola-edit" />
   </head>
   <body class="auth-pending">
     <section id="authGate" class="auth-gate" aria-live="polite">
@@ -73,13 +73,13 @@
             <div class="inbox-key-actions"><button id="granolaSaveKey" type="button">Save key</button><button id="granolaClearKey" type="button" disabled>Clear key</button></div>
             <p id="granolaKeyStatus" role="status">No API key saved.</p>
             <label class="inbox-auto-sync"><input id="granolaAutoSync" type="checkbox" checked /> Sync hourly while Todo is open</label>
-            <p>Checks the last 14 days of summaries for actions assigned to you. A check runs when Todo reopens if one is due.</p>
+            <p>Checks the last 14 days of summaries for your actions and unassigned next steps to review. A check runs when Todo reopens if one is due.</p>
           </details>
           <details class="granola-connect"><summary>Paste action items</summary>
             <form id="granolaImport">
               <label>Meeting title<input id="granolaMeetingTitle" placeholder="Weekly team meeting" /></label>
               <label>Granola note link (optional)<input id="granolaMeetingUrl" type="url" placeholder="https://notes.granola.ai/…" /></label>
-              <label>Your action items, one per line<textarea id="granolaPaste" rows="5" required placeholder="Paste only items assigned to you"></textarea></label>
+              <label>Your action items, one per line<textarea id="granolaPaste" rows="5" required placeholder="Paste items you want to take on"></textarea></label>
               <button type="submit">Review suggestions</button>
             </form>
           </details>
@@ -120,10 +120,10 @@
     </template>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js"></script>
-    <script src="workflow.js?v=20261207-archive"></script>
-    <script src="granola.js?v=20261207-archive"></script>
-    <script src="app.js?v=20261207-archive"></script>
-    <script src="suggestions.js?v=20261207-archive"></script>
-    <script src="workspace.js?v=20261207-archive"></script>
+    <script src="workflow.js?v=20261207-granola-edit"></script>
+    <script src="granola.js?v=20261207-granola-edit"></script>
+    <script src="app.js?v=20261207-granola-edit"></script>
+    <script src="suggestions.js?v=20261207-granola-edit"></script>
+    <script src="workspace.js?v=20261207-granola-edit"></script>
   </body>
 </html>

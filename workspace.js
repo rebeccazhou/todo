@@ -9,6 +9,7 @@ let unreadRequest = null;
 let unreadCheckedAt = 0;
 
 function updateSlackUnreadIndicator(title, task) {
+  title = title.closest('.task-title-row') || title;
   title.querySelector('.slack-unread')?.remove();
   if (!('slackBaseDescription' in title.dataset)) title.dataset.slackBaseDescription = title.getAttribute('aria-description') || '';
   title.setAttribute('aria-description', title.dataset.slackBaseDescription);
@@ -16,7 +17,8 @@ function updateSlackUnreadIndicator(title, task) {
   const indicator = el('span', 'slack-unread', '•');
   indicator.setAttribute('aria-label', 'Unread Slack thread messages');
   title.setAttribute('aria-description', `${title.dataset.slackBaseDescription} Unread Slack thread messages.`.trim());
-  title.append(indicator);
+  const toggle = title.querySelector('.task-details-toggle');
+  if (toggle) title.insertBefore(indicator, toggle); else title.append(indicator);
 }
 async function refreshSlackUnread(focused = false) {
   if (!state.user || !state.workspace || document.hidden || unreadRequest) return;
@@ -407,6 +409,8 @@ function ownerSuperscript(task) {
 }
 function appendInlineOwner(node, task) {
   const title = node.querySelector('.task-title');
+  const editorRow = node.querySelector('.task-title-row');
+  if (editorRow) { editorRow.prepend(ownerSuperscript(task)); return; }
   if (title.matches('button')) { title.prepend(ownerSuperscript(task)); return; }
   const wrapper = el('div', 'task-title-wrap');
   const display = el('div', 'task-title-display');
@@ -723,10 +727,8 @@ function renderBoard() {
       const card = el('article', 'board-card'); card.draggable = true;
       card.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', task.id));
       card.dataset.taskId = task.id;
-      const name = button(task.text, `Open ${task.text}`, () => { state.expandedTaskId = state.expandedTaskId === task.id ? null : task.id; render(); });
-      name.setAttribute('aria-expanded', String(state.expandedTaskId === task.id));
+      const name = createTaskTitleRow(task);
       if (state.preferences.ownerFilter === 'all') name.prepend(ownerSuperscript(task));
-      name.setAttribute('aria-description', 'Drag to another column to change status. Keyboard: Alt + left or right arrow.');
       updateSlackUnreadIndicator(name, task);
       card.addEventListener('keydown', event => {
         if (!event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -735,7 +737,7 @@ function renderBoard() {
         const next = statuses.indexOf(task.status) + (event.key === 'ArrowRight' ? 1 : -1);
         if (next < 0 || next >= statuses.length) return;
         setTaskStatus(task, statuses[next]);
-        document.querySelector(`.board-card[data-task-id="${task.id}"] > button`)?.focus({ preventScroll: true });
+        document.querySelector(`.board-card[data-task-id="${task.id}"] .task-details-toggle`)?.focus({ preventScroll: true });
       });
       card.append(name);
       column.append(card);

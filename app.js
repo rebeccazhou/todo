@@ -572,23 +572,56 @@ function closeSettings() {
   elements.settingsDialog.close();
 }
 
-function renderTask(task, options = {}) {
-  const node = elements.taskTemplate.content.firstElementChild.cloneNode(true);
-  const checkbox = node.querySelector(".status-dot");
-  const originalTitle = node.querySelector('.task-title');
-  const expanded = state.expandedTaskId === task.id;
-  const title = document.createElement('button'); title.type = 'button'; title.className = 'task-title task-name';
-  title.setAttribute('aria-label', `${expanded ? 'Close' : 'Open'} task: ${task.text}`);
-  title.setAttribute('aria-expanded', String(expanded));
-  title.setAttribute('aria-description', 'Enter toggles details. Shift F10 opens task actions.');
-  originalTitle.replaceWith(title);
-  node.addEventListener('click', event => {
-    if (event.target.closest('.status-dot, .task-meta, .status-menu, .task-details')) return;
-    state.expandedTaskId = state.expandedTaskId === task.id ? null : task.id;
-    render();
+function toggleTaskDetails(task, keyboard = false) {
+  state.expandedTaskId = state.expandedTaskId === task.id ? null : task.id;
+  render();
+  if (keyboard) document.querySelector(`[data-task-id="${task.id}"] .task-details-toggle`)?.focus({ preventScroll: true });
+}
+function sizeTaskTitle(title) {
+  const style = getComputedStyle(title), context = document.createElement('canvas').getContext('2d');
+  context.font = style.font;
+  title.style.width = `${Math.ceil(Math.max(1, ...title.value.split('\n').map(line => context.measureText(line).width))) + 8}px`;
+  resizeTextArea(title);
+}
+function createTaskTitleRow(task, categoryPrefix = false) {
+  const row = el('div', 'task-title-row');
+  if (categoryPrefix) row.append(el('span', 'task-category-prefix', getCategoryAbbreviation(task.category)));
+  const title = document.createElement('textarea'); title.rows = 1; title.className = 'task-title task-name'; title.value = task.text; title.dataset.taskId = task.id;
+  title.setAttribute('aria-label', `Task name: ${task.text}`);
+  title.setAttribute('aria-description', 'Edit task text. Enter saves. Shift F10 opens task actions.');
+  title.readOnly = task.approval !== 'accepted';
+  let savedText = task.text;
+  title.addEventListener('input', () => { task.text = title.value; sizeTaskTitle(title); });
+  title.addEventListener('change', () => {
+    const value = title.value.trim();
+    if (!value) { task.text = title.value = savedText; sizeTaskTitle(title); showToast('Enter a task name'); return; }
+    task.text = title.value = value;
+    if (value !== savedText) { savedText = value; saveTasks(); }
+    sizeTaskTitle(title);
   });
   title.addEventListener('contextmenu', event => { event.preventDefault(); openTaskActions(task); });
-  title.addEventListener('keydown', event => { if (event.shiftKey && event.key === 'F10') { event.preventDefault(); openTaskActions(task); } });
+  title.addEventListener('keydown', event => {
+    if (event.shiftKey && event.key === 'F10') { event.preventDefault(); openTaskActions(task); }
+    else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); title.blur(); }
+    else if (event.key === 'Escape') { event.preventDefault(); task.text = title.value = savedText; sizeTaskTitle(title); title.blur(); }
+  });
+  const expanded = state.expandedTaskId === task.id;
+  const toggle = button('', `${expanded ? 'Close' : 'Open'} details: ${task.text}`, event => { event.stopPropagation(); toggleTaskDetails(task, event.detail === 0); }, 'task-details-toggle');
+  toggle.setAttribute('aria-expanded', String(expanded));
+  toggle.removeAttribute('title');
+  row.append(title, toggle);
+  requestAnimationFrame(() => sizeTaskTitle(title));
+  return row;
+}
+
+function renderTask(task, options = {}) {
+  const node = elements.taskTemplate.content.firstElementChild.cloneNode(true);
+  const checkbox = node.querySelector('.status-dot');
+  node.querySelector('.task-title').replaceWith(createTaskTitleRow(task, options.showCategoryPrefix));
+  node.addEventListener('click', event => {
+    if (event.target.closest('textarea, input, button, a, .task-meta, .status-menu, .task-details')) return;
+    toggleTaskDetails(task);
+  });
   const draggable = Boolean(options.draggable ?? !task.completed) && state.preferences.sortBy === "manual" && task.approval === "accepted";
 
   node.classList.toggle("is-complete", task.completed);
@@ -599,10 +632,6 @@ function renderTask(task, options = {}) {
   checkbox.style.setProperty("--status-color", TodoWorkflow.STATUSES[task.status]?.color ?? TodoWorkflow.STATUSES.todo.color);
   checkbox.title = `${TodoWorkflow.STATUSES[task.status]?.label}. Choose status.`;
   checkbox.setAttribute("aria-label", `Change status: ${task.text}. Currently ${TodoWorkflow.STATUSES[task.status]?.label}`);
-  title.value = options.showCategoryPrefix ? `${getCategoryAbbreviation(task.category)} ${task.text}` : task.text;
-  title.dataset.taskId = task.id;
-  title.readOnly = true;
-  title.textContent = title.value;
 
   if (draggable) {
     node.addEventListener("pointerdown", (event) => startTaskPointerDrag(event, task, node));
@@ -728,7 +757,7 @@ function startTaskPointerDrag(event, task, node) {
   }
 
   const title = event.target.closest?.(".task-title");
-  if (event.target.closest?.(".task-check, button:not(.task-name), a, .task-details, .task-meta, .status-menu")) {
+  if (event.target.closest?.(".task-check, textarea, input, button:not(.task-details-toggle), a, .task-details, .task-meta, .status-menu")) {
     return;
   }
 
@@ -1160,6 +1189,7 @@ function initializeApp() {
     }
   });
 
+  window.addEventListener("resize", () => document.querySelectorAll("textarea.task-title").forEach(sizeTaskTitle));
   window.addEventListener("focus", syncFromRemote);
   window.addEventListener("focus", () => refreshSlackUnread(true));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) syncFromRemote(); });
