@@ -289,6 +289,7 @@ function setTaskStatus(task, status) {
   const wasComplete = task.completed;
   task.status = status;
   task.completed = status === 'complete';
+  if (!task.completed) task.archived_at = null;
   if (task.completed && !wasComplete) task.completion_review_week = task.review_week;
   if (!task.completed && wasComplete) { task.review_week = task.completion_review_week; task.completion_review_week = null; }
   task.completedAt = task.completed ? new Date().toISOString() : null;
@@ -457,6 +458,7 @@ function openTaskActions(task) {
   if (task.slack_post_token) dialog.append(button('Recover Slack discussion', 'Recover pending Slack discussion', () => recoverSlackDiscussion(task)));
   appendDiscussionActions(dialog, task);
   const actions = el('div', 'dialog-actions');
+  if (task.completed && !TodoWorkflow.isCompletionArchived(task) && (task.owner_id === state.user.id || isWorkspaceOwner())) actions.append(button('Archive', 'Archive task', async () => { if (await runTaskCommand(task, 'archive')) dialog.close(); }));
   actions.append(button('Remove task', 'Remove task', async () => { if (await runTaskCommand(task, 'delete')) dialog.close(); }), button('Close', 'Close task actions', () => dialog.close()));
   dialog.append(actions);
   dialog.addEventListener('close', () => dialog.remove()); document.body.append(dialog); dialog.showModal();

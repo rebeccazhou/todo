@@ -36,9 +36,10 @@
       return value * direction || a.sortOrder - b.sortOrder;
     });
   }
-  // Archive is a view over retained records, measured from completion, not Monday.
+  // Keep completions for fourteen days unless explicitly archived sooner.
   function isCompletionArchived(task, now = Date.now()) {
     if (!task.completed) return false;
+    if (task.archived_at || task.archivedAt) return true;
     const completed = Date.parse(task.completedAt ?? task.completed_at ?? '');
     // Older imported completions without a timestamp already belong in history.
     return !Number.isFinite(completed) || new Date(now).getTime() - completed >= 14 * 24 * 60 * 60 * 1000;

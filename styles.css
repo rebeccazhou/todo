@@ -773,7 +773,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 .discussion-actions, .dialog-actions, .review-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .activity-history summary, .backlog-section > summary, .archive-section > summary { cursor: pointer; color: var(--muted-strong); }
 .activity-history p { font-size: 12px; color: var(--muted-strong); }
-.backlog-section > summary, .archive-section > summary { font-size: var(--app-font-size); }
+.backlog-section > summary, .archive-section > summary { display: block; list-style: none; width: fit-content; font-size: var(--app-font-size); }
+.backlog-section > summary::-webkit-details-marker, .archive-section > summary::-webkit-details-marker { display: none; }
+.backlog-section > summary::marker, .archive-section > summary::marker { content: ''; }
 .backlog-section > .task-section, .archive-section > .task-section { margin-top: 25px; }
 .attention-section > .section-heading { color: var(--attention-color); }
 .attention-request { color: var(--attention-color); display: grid; gap: 8px; }

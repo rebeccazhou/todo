@@ -84,8 +84,12 @@
           if(p.visibility&&t.owner_id!==actor)throw new Error('Only the task owner can change visibility');
           Object.assign(t,clone(p));
           if('period' in p)t.review_week=null;
-          if(p.status){t.completed=p.status==='complete';t.completed_at=t.completed?now():null;}
+          if(p.status){t.completed=p.status==='complete';t.completed_at=t.completed?now():null;if(!t.completed)t.archived_at=null;}
           audit(t,'Task updated');
+        } else if(action==='archive') {
+          if(!t.completed||t.approval!=='accepted')throw new Error('Complete the task before archiving');
+          if(t.owner_id!==actor&&actor!==owner)throw new Error('Only the owner can archive this task');
+          t.archived_at=t.archived_at||now();audit(t,'Task archived');
         } else if(action==='attention') {
           if(t.visibility!=='shared')throw new Error('Share the task first');
           t.attention_to=p.attention_to;t.attention_by=actor;t.attention_note=p.attention_note;audit(t,'Attention requested');

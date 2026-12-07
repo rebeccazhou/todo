@@ -51,3 +51,11 @@ test('source labels reflect the actual URL and reject lookalike domains', () => 
   assert.equal(linkSource('https://notes.granola.ai.evil.example/x'), 'notes.granola.ai.evil.example');
   assert.equal(linkSource('javascript:alert(1)'), 'Link');
 });
+
+test('explicit archiving keeps recent completions out of active views and reopening clears the effect', () => {
+  const task = { completed: true, completed_at: '2026-12-07T13:00:00Z', archived_at: '2026-12-07T13:05:00Z' };
+  assert.equal(isCompletionArchived(task, '2026-12-07T13:06:00Z'), true);
+  assert.equal(isCompletionArchived({ ...task, completed: false }), false);
+  assert.equal(isCompletionArchived({ ...task, archived_at: null }, '2026-12-07T13:06:00Z'), false);
+  assert.equal(task.completed_at, '2026-12-07T13:00:00Z');
+});
