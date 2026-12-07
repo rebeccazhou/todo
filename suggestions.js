@@ -160,7 +160,7 @@
       const attribution = label(source ? 'a' : 'span', item.meetingTitle || 'Meeting action items', 'suggestion-source');
       if (source) { attribution.href = source; attribution.target = '_blank'; attribution.rel = 'noopener noreferrer'; }
       metadata.append(attribution);
-      const date = new Date(item.createdAt || item.receivedAt);
+      const date = new Date(item.meetingAt || item.createdAt || item.receivedAt);
       if (!Number.isNaN(date.getTime())) metadata.append(label('span', date.toLocaleDateString([], { month: 'short', day: 'numeric' })));
       card.append(metadata);
       if (item.status !== 'pending') {
