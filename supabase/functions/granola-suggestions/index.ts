@@ -28,16 +28,19 @@ Deno.serve(async (req: Request) => {
     const page = await response.json();
     const suggestions = [];
     let failed = 0;
+    const scannedMeetingIds = [];
     // Sequential reads respect Granola's sustained rate limit.
     for (const note of page.notes ?? []) {
       await new Promise((resolve) => setTimeout(resolve, 250));
       const detail = await fetch(`https://public-api.granola.ai/v1/notes/${encodeURIComponent(note.id)}`, { headers, signal: AbortSignal.timeout(15000) });
       if (!detail.ok) { failed++; continue; }
       const full = await detail.json();
-      const actions = (globalThis as any).GranolaSuggestions.extractActions(full.summary_markdown || full.summary_text || '', aliases);
+      const participants = [full.owner?.name, ...(Array.isArray(full.attendees) ? full.attendees.map((person: any) => person.name || person.display_name) : [])].filter((name: unknown) => typeof name === 'string');
+      const actions = (globalThis as any).GranolaSuggestions.extractActions(full.summary_markdown || full.summary_text || '', aliases, participants);
+      scannedMeetingIds.push(full.id);
       for (const action of actions) suggestions.push({ ...action, meetingId: full.id, meetingTitle: full.title || 'Meeting', meetingAt: full.calendar_event?.scheduled_start_time || full.created_at, sourceUrl: (globalThis as any).GranolaSuggestions.safeUrl(full.web_url) });
     }
-    return reply({ suggestions, cursor: page.hasMore ? page.cursor : null, scanned: (page.notes ?? []).length, failed });
+    return reply({ suggestions, scannedMeetingIds, cursor: page.hasMore ? page.cursor : null, scanned: (page.notes ?? []).length, failed });
   } catch {
     return reply({ error: 'Could not fetch Granola notes. Try again.' }, 502);
   }

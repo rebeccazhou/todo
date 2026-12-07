@@ -84,6 +84,7 @@ test('sync endpoint validates identity and returns attributed actions with pagin
   assert.equal(data.suggestions[1].ownership, 'unspecified');
   assert.equal(data.suggestions[1].details, 'Check the date with the team.');
   assert.equal(data.cursor, 'next-page');
+  assert.deepEqual(data.scannedMeetingIds, ['not_example']);
   assert.ok(calls.every(call => call.auth === 'Bearer fake-granola-key'));
   assert.equal(JSON.stringify(data).includes('fake-granola-key'), false);
 });
@@ -101,4 +102,27 @@ test('explicit other owners and completed items stay out of personal review', ()
 });
 test('a longer next step flags a short existing task as a possible match', () => {
   assert.equal(matchTask('Send A24 a follow-up note next week', [{ text: 'A24 follow-up' }]).exact, false);
+});
+
+test('owner suffixes and shared owner lists exclude others while retaining my actions', () => {
+  const notes = '## Next Steps\n- Create a work email (Maya)\n- Confirm samples (Maya, Jordan)\n- Prepare the onboarding doc (Rebecca)\n- Agree travel dates (Jordan, Rebecca)\n- Send the partner a follow-up note\n  Ask for product feedback.\n- Send the advisor a recap\n  Sam will share with his team next week.\n- Schedule a workshop (January)\n- Follow up with a vendor (optional)';
+  const result = extractActions(notes, ['Rebecca']);
+  assert.deepEqual(result.map(x => x.text), ['Prepare the onboarding doc (Rebecca)', 'Agree travel dates (Jordan, Rebecca)', 'Send the partner a follow-up note', 'Send the advisor a recap', 'Schedule a workshop (January)', 'Follow up with a vendor (optional)']);
+  assert.equal(result[0].ownership, 'named');
+});
+test('named participant headings and explicit owner fields are honored', () => {
+  const notes = '## Next Steps\n### Maya\n- Upload the files\n### Rebecca\n- Review the brief\n## Action items\n- Confirm the date\n  Owner: Jordan\n- Send a recap to Sam\n  Sam will forward it to his team.';
+  assert.deepEqual(extractActions(notes, ['Rebecca'], ['Maya Chen', 'Jordan Smith']).map(x => x.text), ['Review the brief', 'Send a recap to Sam']);
+});
+test('recipient mentions and completed task notes do not reassign ownership', () => {
+  const { actionOwnership } = require('../granola.js');
+  assert.equal(actionOwnership('Send Maya the deck', ['Rebecca']), 'unspecified');
+  assert.equal(actionOwnership('Contact the vendor (Alex) for proofs', ['Rebecca']), 'unspecified');
+  assert.equal(actionOwnership('Draft a summary for the supplier (Maya)', ['Rebecca']), 'other');
+  assert.equal(actionOwnership('Review the deck — Jordan', ['Rebecca']), 'other');
+  assert.equal(actionOwnership('Send Sam a recap', ['Rebecca'], 'Sam will share with his team.'), 'unspecified');
+});
+
+test('joint explicit assignments retain actions that include me', () => {
+  assert.deepEqual(extractActions('## Actions\n- Rebecca and Maya: Send the plan\n- Jordan and Rebecca will confirm the date\n- Maya and Jordan: Review the invoice', ['Rebecca']).map(x => x.text), ['Send the plan', 'confirm the date']);
 });

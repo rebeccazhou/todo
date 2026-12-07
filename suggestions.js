@@ -138,8 +138,10 @@
     if (state.view !== 'granola') return;
     if (!force && panel.contains(document.activeElement) && document.activeElement?.matches('input,textarea,select')) return;
     let changed = false;
+    const aliases = names.value.split(',').map(name => name.trim()).filter(Boolean);
     for (const item of suggestions) {
       if (item.status === 'pending' && item.taskId && state.snapshot?.has(item.taskId)) { item.status = 'accepted'; changed = true; }
+      if (item.status === 'pending' && !item.taskId && !item.ownershipOverride && logic.actionOwnership(item.originalText || item.text, aliases, item.details || '') === 'other') { item.status = 'excluded'; item.exclusionReason = 'other_owner'; changed = true; }
       if (item.status === 'pending' && !item.seen) { item.seen = true; changed = true; }
     }
     const activeCategories = state.categories.filter(category => !category.archived);
@@ -167,10 +169,10 @@
         card.append(label('p', item.text, 'suggestion-reviewed-title'));
         const categoryName = state.categories.find(category => category.id === item.category)?.label || 'your list';
         const history = label('div', '', 'suggestion-controls');
-        history.append(label('span', item.status === 'accepted' ? `Accepted · ${categoryName}` : 'Cleared', 'suggestion-outcome'));
+        history.append(label('span', item.status === 'accepted' ? `Accepted · ${categoryName}` : item.status === 'excluded' ? (item.exclusionReason === 'other_owner' ? 'Assigned elsewhere' : 'Not in latest sync') : 'Cleared', 'suggestion-outcome'));
         if (item.status !== 'accepted') {
           const restore = label('button', 'Restore', 'quiet-button'); restore.type = 'button';
-          restore.addEventListener('click', () => { item.status = 'pending'; item.seen = true; storage(); renderSuggestions(true); });
+          restore.addEventListener('click', () => { if (item.status === 'excluded') item.ownershipOverride = true; item.status = 'pending'; item.seen = true; storage(); renderSuggestions(true); });
           history.append(restore);
         }
         card.append(history); list.append(card); continue;
@@ -306,6 +308,11 @@
           throw new Error(message || 'Granola sync is unavailable. You can paste action items below.');
         }
         if (state.user?.id !== startedFor || account !== startedFor || keyVersion !== requestVersion) return;
+        if (Array.isArray(data.scannedMeetingIds)) {
+          const scannedIds = new Set(data.scannedMeetingIds);
+          const returnedIds = new Set((data.suggestions || []).map(item => `${item.meetingId}:${logic.normalize(item.text)}`));
+          for (const item of suggestions) if (item.status === 'pending' && !item.taskId && !item.ownershipOverride && scannedIds.has(item.meetingId) && !returnedIds.has(item.id)) { item.status = 'excluded'; item.exclusionReason = 'source_changed'; }
+        }
         total += ingest(data.suggestions ?? []); scanned += data.scanned ?? 0; failed += data.failed ?? 0;
         cursor = data.cursor;
       } while (cursor);
