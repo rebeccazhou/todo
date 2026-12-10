@@ -80,7 +80,7 @@
             if(proposal)Object.assign(proposal,{period:p.period,proposed_by:actor});else db.task_proposals.push({id:crypto.randomUUID(),task_id:t.id,proposed_by:actor,period:p.period,state:'pending'});
             audit(t,'Rescheduling proposed');persist();return {data:{task:clone(t),proposed:true},error:null};
           }
-          if(p.owner_id&&p.owner_id!==t.owner_id){if(actor!==owner)throw new Error('Only the workspace owner can delegate');if(t.visibility==='private')throw new Error('Share this task before delegating');/* Preserve timing when reassigning. */}
+          if(p.owner_id&&p.owner_id!==t.owner_id){if(actor!==owner&&t.owner_id!==actor)throw new Error('Only the task owner or workspace owner can reassign this task');if(!db.workspace_members.some(m=>m.user_id===p.owner_id))throw new Error('Choose a workspace member');if(t.visibility==='private')throw new Error('Share this task before delegating');/* Preserve timing when reassigning. */}
           if(p.visibility&&t.owner_id!==actor)throw new Error('Only the task owner can change visibility');
           Object.assign(t,clone(p));
           if('period' in p)t.review_week=null;

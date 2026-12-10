@@ -534,6 +534,7 @@ function textInput(value, change, type = 'text') {
   const input = el('input'); input.type = type; input.value = value ?? '';
   input.addEventListener('change', () => change?.(input.value)); return input;
 }
+function canReassignTask(task) { return task.owner_id === state.user?.id || isWorkspaceOwner(); }
 function canDeleteTask(task) { return task.owner_id === state.user?.id || isWorkspaceOwner(); }
 async function deleteTask(task) {
   if (!canDeleteTask(task)) return;
@@ -547,7 +548,7 @@ function renderTaskDetails(task) {
   const update = (key, value) => runTaskCommand(task, 'patch', { [key]: value });
   const fields = el('div', 'detail-quick-controls');
   const assistants = state.members.filter(member => member.role === 'assistant').length;
-  fields.append(choiceInput('Assignee', state.members.map(member => [member.user_id, member.role === 'assistant' && assistants === 1 ? 'EA' : member.display_name]), task.owner_id, value => update('owner_id', value), !isWorkspaceOwner() || task.approval !== 'accepted', task.id));
+  fields.append(choiceInput('Assignee', state.members.map(member => [member.user_id, member.role === 'assistant' && assistants === 1 ? 'EA' : member.display_name]), task.owner_id, value => update('owner_id', value), !canReassignTask(task) || task.approval !== 'accepted', task.id));
   fields.append(choiceInput('Visibility', [['private', 'Private'], ['shared', 'Shared']], task.visibility, value => update('visibility', value), task.owner_id !== state.user.id || task.approval !== 'accepted', task.id));
   fields.append(choiceInput('Weekly focus', [['week', 'This'], ['future', 'Next'], ['backlog', 'Backlog']], task.period, value => update('period', value), task.approval !== 'accepted', task.id));
   const due = field('Due date', textInput(task.due_date, value => update('due_date', value || null), 'date'));
