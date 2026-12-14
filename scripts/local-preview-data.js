@@ -90,10 +90,24 @@
           if(!t.completed||t.approval!=='accepted')throw new Error('Complete the task before archiving');
           if(t.owner_id!==actor&&actor!==owner)throw new Error('Only the owner can archive this task');
           t.archived_at=t.archived_at||now();audit(t,'Task archived');
+        } else if(action==='add_to_my_tasks') {
+          if(t.approval!=='accepted'||t.completed)throw new Error('Choose an active, accepted task');
+          if(t.owner_id!==actor&&actor!==owner)throw new Error('Ask the task owner to reassign this task');
+          if(t.owner_id!==actor&&t.visibility!=='shared')throw new Error('Share a task before reassigning');
+          if(t.attention_to&&t.attention_to!==actor&&t.attention_by!==actor)throw new Error('Only the recipient or requester can clear this request');
+          const changes=Object.fromEntries(['attention_to','attention_by','attention_note'].map(k=>[k,{from:t[k],to:null}]));
+          const hadRequest=!!t.attention_to;
+          t.owner_id=actor;t.period='week';t.review_week=null;t.scheduled_week=new Date().toISOString().slice(0,10);
+          t.attention_to=null;t.attention_by=null;t.attention_note=null;
+          audit(t,hadRequest?'Attention resolved':'Ownership changed',changes);
         } else if(action==='attention') {
           if(t.visibility!=='shared')throw new Error('Share the task first');
           t.attention_to=p.attention_to;t.attention_by=actor;t.attention_note=p.attention_note;audit(t,'Attention requested');
-        } else if(action==='resolve_attention'){t.attention_to=null;t.attention_by=null;t.attention_note=null;audit(t,'Attention resolved');}
+        } else if(action==='resolve_attention'){
+          if(t.attention_to!==actor&&t.attention_by!==actor)throw new Error('Only the recipient or requester can clear this request');
+          const changes=Object.fromEntries(['attention_to','attention_by','attention_note'].map(k=>[k,{from:t[k],to:null}]));
+          t.attention_to=null;t.attention_by=null;t.attention_note=null;audit(t,'Attention resolved',changes);
+        }
         else if(action==='review') {
           if(t.owner_id!==actor&&actor!==owner)throw new Error('Only the owner can approve');
           const proposal=db.task_proposals.find(r=>r.task_id===t.id&&r.state==='pending');

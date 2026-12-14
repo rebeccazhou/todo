@@ -228,7 +228,7 @@ async function syncFromRemote({ force = false } = {}) {
     if (generation !== sessionGeneration) return;
     const workspace = workspaces.find(w => w.id === state.workspace?.id) || workspaces[0];
     if (!workspace) {
-      state.workspace = null; state.tasks = []; state.members = []; state.proposals = []; state.snapshot.clear();
+      state.workspace = null; state.tasks = []; state.members = []; state.proposals = []; state.attentionHistory = []; state.snapshot.clear();
       document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
       elements.content.replaceChildren(); elements.viewTabs.replaceChildren(); state.expandedTaskId = null;
       document.body.classList.add('auth-pending');
@@ -244,6 +244,7 @@ async function syncFromRemote({ force = false } = {}) {
       supabaseClient.from('workspace_categories').select('*').eq('workspace_id', workspace.id).order('sort_order'),
       supabaseClient.from('task_proposals').select('*').eq('state', 'pending'),
       supabaseClient.from('slack_connections').select('channel_id,notifications').eq('workspace_id', workspace.id).maybeSingle(),
+      supabaseClient.from('task_activity').select('task_id,created_at,changes').eq('event', 'Attention resolved').eq('actor_id', state.user.id).order('created_at', { ascending: false }).limit(30),
     ];
     if (!state.preferencesLoaded) queries.push(supabaseClient.from('preferences').select('*').eq('user_id', state.user.id).maybeSingle());
     const results = await Promise.all(queries);
@@ -251,12 +252,12 @@ async function syncFromRemote({ force = false } = {}) {
     if (generation !== sessionGeneration) return;
     // Don't replace text while someone is entering it. The next focus/poll catches up.
     if (!force && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName) && !document.body.classList.contains('auth-pending')) return;
-    const [tasks, members, categories, proposals, slackConnection, preferences] = results.map(r => r.data);
+    const [tasks, members, categories, proposals, slackConnection, attentionHistory, preferences] = results.map(r => r.data);
     state.tasks = tasks.map(taskFromDatabase);
     state.snapshot = new Map(state.tasks.map(t => [t.id, { ...t }]));
     state.members = members;
     state.categories = categories;
-    state.proposals = proposals;
+    state.proposals = proposals; state.attentionHistory = attentionHistory || [];
     state.slackChannelId = slackConnection?.channel_id;
     state.slackAutoPost = Boolean(slackConnection?.notifications);
     if (!state.preferencesLoaded) {
@@ -430,13 +431,12 @@ function appendTaskAccessories(node, task) {
     const due = el('time', 'due-date', new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(`${task.due_date}T12:00:00`)));
     due.dateTime = task.due_date; due.title = `Due ${task.due_date}`; meta.append(due);
   }
-  const reveal = () => { state.expandedTaskId = state.expandedTaskId === task.id ? null : task.id; render(); };
   updateSlackUnreadIndicator(node.querySelector('.task-title'), task);
-  if (task.attention_to) meta.append(button('•', 'Needs attention', reveal, 'attention-dot quiet-button'));
 
   if (task.approval === 'pending') meta.prepend(el('span', 'detail-hint', 'Awaiting approval'));
   if (meta.childNodes.length) node.append(meta);
   if (state.expandedTaskId === task.id) node.append(renderTaskDetails(task));
+  else if (task.attention_to) node.append(renderAttentionRequest(task));
 }
 function openTaskActions(task) {
   const dialog = el('dialog', 'workspace-dialog');
@@ -480,7 +480,7 @@ function appendDiscussionActions(container, task) {
     else if (!state.slackAutoPost) slack.append(button('Start Slack conversation', 'Start Slack conversation', () => startSlackConversation(task)), button('Link existing conversation', 'Link existing Slack conversation', () => editDiscussion(task)));
     container.append(slack);
   }
-  if (state.members.length > 1) container.append(button('Request attention', 'Request someone’s attention', () => requestAttention(task)));
+  if (state.members.length > 1) container.append(button('Ask for input', 'Request task input', () => requestAttention(task)));
 }
 
 function field(label, input) {
@@ -567,11 +567,7 @@ function renderTaskDetails(task) {
   notes.addEventListener('change', () => update('notes', provenance ? `${provenance.trimEnd()}${notes.value ? `\n${notes.value}` : ''}` : notes.value));
   notes.addEventListener('input', () => resizeTextArea(notes));
   if (noteText.trim()) { details.append(notes); requestAnimationFrame(() => resizeTextArea(notes)); }
-  if (task.attention_to) {
-    const request = el('div', 'attention-request'); request.append(el('span', '', `${memberName(task.attention_by)} → ${memberName(task.attention_to)}: ${task.attention_note}`));
-    if ([task.attention_to, task.attention_by].includes(state.user.id)) request.append(button('Resolve', 'Resolve attention request', () => runTaskCommand(task, 'resolve_attention')));
-    details.append(request);
-  }
+  if (task.attention_to) details.append(renderAttentionRequest(task));
   const references = el('div', 'supporting-links');
   if (task.discussion_url) {
     const discussion = el('a', 'discussion-link', 'Slack thread');
@@ -593,6 +589,7 @@ function renderTaskDetails(task) {
   }
   if (task.approval === 'accepted') {
     references.append(button('+ Link', 'Add supporting link', () => editLink(task)));
+    if (task.visibility === 'shared' && !task.attention_to && state.members.length > 1) references.append(button('Ask for input', 'Request task input', () => requestAttention(task)));
     if (!noteText.trim()) {
       const addNote = button('+ Note', 'Add a note', () => { details.insertBefore(notes, references); addNote.remove(); resizeTextArea(notes); notes.focus(); });
       references.append(addNote);
@@ -604,13 +601,13 @@ function renderTaskDetails(task) {
   return details;
 }
 
-function formDialog(title, build, submit) {
+function formDialog(title, build, submit, { submitLabel = 'Save' } = {}) {
   const dialog = el('dialog', 'workspace-dialog'); const form = el('form', 'workspace-form');
   const heading = el('h2', '', title); form.append(heading);
   const fields = build(form);
   const message = el('p', 'form-message'); message.setAttribute('role', 'status'); form.append(message);
   const actions = el('div', 'dialog-actions');
-  const save = button('Save', 'Save', () => {}); save.type = 'submit';
+  const save = button(submitLabel, submitLabel, () => {}); save.type = 'submit';
   actions.append(save, button('Cancel', 'Cancel', () => dialog.close())); form.append(actions);
   form.addEventListener('submit', async event => {
     event.preventDefault(); save.disabled = true;
@@ -654,13 +651,72 @@ function recoverSlackDiscussion(task) {
     await syncFromRemote({ force: true });
   });
 }
-function requestAttention(task) {
-  formDialog('Needs attention', form => {
-    const recipient = selectInput(state.members.filter(m => m.user_id !== state.user.id).map(m => [m.user_id, m.display_name]), state.members.find(m => m.user_id !== state.user.id)?.user_id, () => {});
-    const note = textInput(''); note.required = true; note.maxLength = 500;
-    form.append(field('From', recipient), field('Input needed', note)); return { recipient, note };
-  }, async ({ recipient, note }) => Boolean(await runTaskCommand(task, 'attention', { attention_to: recipient.value, attention_note: note.value })));
+function attentionDestination(task) {
+  const place = TodoWorkflow.isCompletionArchived(task) ? 'Archive' : task.review_week ? 'Monday Review' : task.period === 'week' ? 'This Week' : task.period === 'future' ? 'Next Week' : 'Backlog';
+  return `${memberName(task.owner_id)} · ${place}`;
 }
+function viewAttentionTask(id) {
+  const task = state.tasks.find(task => task.id === id); if (!task) return;
+  state.view = 'all-week'; state.preferences.viewMode = 'list';
+  state.preferences.ownerFilter = task.owner_id === state.user.id ? 'mine' : task.owner_id;
+  state.expandedTaskId = id; state.backlogOpen = task.period === 'backlog'; state.archiveOpen = TodoWorkflow.isCompletionArchived(task);
+  savePreferences(); render();
+  requestAnimationFrame(() => elements.content.querySelector(`.task[data-task-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+}
+async function clearAttentionRequest(task) {
+  const result = await runTaskCommand(task, 'resolve_attention'); if (!result) return;
+  const current = state.tasks.find(item => item.id === task.id);
+  showToast(`Request cleared · ${attentionDestination(current || task)}`, 'View task', () => viewAttentionTask(task.id));
+}
+async function addAttentionTask(task) {
+  const result = await runTaskCommand(task, 'add_to_my_tasks'); if (!result) return;
+  viewAttentionTask(task.id);
+}
+function canAddAttentionTask(task) {
+  return canReassignTask(task) && !task.completed && task.approval === 'accepted' && (task.owner_id !== state.user.id || task.review_week || task.period !== 'week');
+}
+function renderAttentionRequest(task) {
+  const request = el('div', 'attention-request');
+  request.append(el('p', 'attention-question', `${memberName(task.attention_by)}: ${task.attention_note}`));
+  if ([task.attention_to, task.attention_by].includes(state.user.id)) {
+    const actions = el('div', 'attention-actions');
+    if (task.attention_to === state.user.id && canAddAttentionTask(task)) actions.append(button(task.owner_id === state.user.id ? 'Add to This Week' : 'Add to my tasks', 'Add attention task to my This Week', () => addAttentionTask(task)));
+    const clearLabel = task.attention_to !== state.user.id ? 'Cancel request' : task.owner_id === state.user.id ? 'Clear request' : `Keep with ${memberName(task.owner_id)}`;
+    actions.append(button(clearLabel, 'Clear input request and keep task assignment', () => clearAttentionRequest(task)));
+    request.append(actions);
+  }
+  return request;
+}
+function renderResolvedAttention() {
+  const seen = new Set();
+  const recent = (state.attentionHistory || []).filter(event => {
+    const task = state.tasks.find(task => task.id === event.task_id);
+    if (!task || task.attention_to || seen.has(task.id) || Date.parse(event.created_at) < Date.now() - 7 * 86400000) return false;
+    seen.add(task.id); return true;
+  });
+  if (!recent.length) return;
+  const disclosure = el('details', 'attention-history'); disclosure.open = Boolean(state.attentionHistoryOpen);
+  disclosure.addEventListener('toggle', () => { state.attentionHistoryOpen = disclosure.open; });
+  disclosure.append(el('summary', '', 'Resolved requests'));
+  for (const event of recent) {
+    const task = state.tasks.find(task => task.id === event.task_id), row = el('div', 'resolved-attention-item'); row.dataset.taskId = task.id;
+    row.append(button(task.text, `View resolved task: ${task.text}`, () => viewAttentionTask(task.id), 'resolved-attention-title'));
+    row.append(el('p', 'resolved-attention-context', `${attentionDestination(task)}${event.changes?.attention_note?.from ? ` · ${event.changes.attention_note.from}` : ''}`));
+    if (canAddAttentionTask(task)) row.append(button('Add to my tasks', 'Add resolved task to my This Week', () => addAttentionTask(task)));
+    disclosure.append(row);
+  }
+  elements.content.append(disclosure);
+}
+function requestAttention(task) {
+  const others = state.members.filter(member => member.user_id !== state.user.id);
+  formDialog(others.length === 1 ? `Ask ${others[0].display_name}` : 'Ask for input', form => {
+    const recipient = selectInput(others.map(member => [member.user_id, member.display_name]), others[0]?.user_id, () => {});
+    const note = el('textarea'); note.rows = 3; note.required = true; note.maxLength = 500; note.setAttribute('aria-label', 'Question');
+    if (others.length > 1) form.append(field('To', recipient));
+    form.append(field('Question', note)); return { recipient, note };
+  }, async ({ recipient, note }) => Boolean(await runTaskCommand(task, 'attention', { attention_to: recipient.value, attention_note: note.value })), { submitLabel: 'Request input' });
+}
+
 async function startSlackConversation(task) {
   await flushRemoteTasks(); if (saveRequested) return;
   try {
@@ -680,6 +736,7 @@ function renderContextQueues() {
   if (attention.length) {
     const section = renderSection('Needs Attention', attention, {}); section.classList.add('attention-section'); elements.content.append(section);
   }
+  renderResolvedAttention();
   const proposals = state.proposals.filter(p => state.tasks.some(t => t.id === p.task_id && (t.owner_id === state.user.id || isWorkspaceOwner())));
   const awaiting = state.tasks.filter(t => t.approval === 'pending' && t.user_id === state.user.id && t.owner_id !== state.user.id && !isWorkspaceOwner());
   if (awaiting.length) elements.content.append(renderSection('Awaiting approval', awaiting, {}));
@@ -700,10 +757,9 @@ function renderContextQueues() {
   if (reviews.length) {
     const section = el('section', 'task-section contextual-queue'); section.append(el('div', 'section-heading', 'Monday Review'));
     for (const task of sortTasks(reviews)) {
-      const row = el('div', 'review-item'); row.append(el('span', '', task.text));
+      const row = renderTask(task, { draggable: false }); row.classList.add('review-task');
       const actions = el('div', 'review-actions');
       for (const [period, label] of [['week', 'This Week'], ['future', 'Next Week'], ['backlog', 'Backlog']]) actions.append(button(label, `Move to ${label}`, () => runTaskCommand(task, 'patch', { period })));
-      actions.append(button('Complete', 'Mark complete', () => runTaskCommand(task, 'patch', { status: 'complete' })));
       row.append(actions); section.append(row);
     }
     elements.content.append(section);
@@ -892,7 +948,7 @@ function clearAccount() {
   state.slackUnread.clear(); unreadCheckedAt = 0;
   document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
   clearTimeout(state.syncTimer); state.syncTimer = null; saveRequested = false;
-  state.tasks = []; state.snapshot.clear(); state.workspace = null; state.members = []; state.proposals = [];
+  state.tasks = []; state.snapshot.clear(); state.workspace = null; state.members = []; state.proposals = []; state.attentionHistory = [];
   state.user = null; state.isSyncing = false; state.preferencesLoaded = false; state.expandedTaskId = null;
   elements.content.replaceChildren(); elements.viewTabs.replaceChildren();
   document.querySelector('#workspaceToast')?.remove(); document.body.classList.add('auth-pending'); setAuthMode();

@@ -57,6 +57,7 @@ const state = {
   workspace: null,
   members: [],
   proposals: [],
+  attentionHistory: [],
   snapshot: new Map(),
   slackUnread: new Map(),
   expandedTaskId: null,
@@ -236,7 +237,7 @@ function isRecentCompletion(task) {
 }
 
 function belongsToScope(task, scope = state.view) {
-  return matchesOwner(task) && (scope === "all-week" ? true : task.category === scope);
+  return task.attention_to !== state.user?.id && matchesOwner(task) && (scope === "all-week" ? true : task.category === scope);
 }
 
 function shouldShowInWeek(task, scope = state.view) {

@@ -911,3 +911,17 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 1px soli
 
 .board-card { touch-action: pan-y; }
 .board-card.is-dragging { opacity: .45; cursor: grabbing; }
+
+.task > .attention-request { grid-column: 2; margin: 8px 0 24px; }
+.attention-question { margin: 0; font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
+.attention-actions { display: flex; flex-wrap: wrap; gap: 12px 24px; color: var(--muted-strong); font-size: 14px; }
+.attention-actions button:first-child { color: var(--text); }
+.review-task > .review-actions { grid-column: 2; margin: 8px 0 20px; }
+.attention-history { margin-bottom: 32px; }
+.attention-history > summary { display: block; width: fit-content; list-style: none; cursor: pointer; color: var(--muted-strong); font-size: 14px; }
+.attention-history > summary::-webkit-details-marker { display: none; }
+.attention-history > summary::marker { content: ''; }
+.resolved-attention-item { margin-top: 22px; }
+.resolved-attention-title { color: var(--text); font-size: 20px; text-align: left; }
+.resolved-attention-context { color: var(--muted-strong); font-size: 14px; line-height: 1.5; margin: 6px 0; }
+.resolved-attention-item > .quiet-button { font-size: 14px; }
