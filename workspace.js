@@ -2,6 +2,7 @@
 const TASK_FIELDS = ['text', 'category', 'period', 'owner_id', 'status', 'visibility', 'due_date', 'notes', 'supporting_links', 'discussion_url', 'sort_order'];
 let saving = null;
 let saveRequested = false;
+let taskMutationVersion = 0;
 let toastTimer;
 let sessionGeneration = 0;
 let closeStatusPicker = null;
@@ -99,9 +100,22 @@ function queueRemoteSave() {
   state.syncTimer = setTimeout(() => { state.syncTimer = null; flushRemoteTasks(); }, 350);
 }
 async function rpc(name, args) {
+  // An older read must not restore a row after a command changes or removes it.
+  if (name === 'task_command') taskMutationVersion++;
   const { data, error } = await supabaseClient.rpc(name, args);
+  if (name === 'task_command') taskMutationVersion++;
   if (error) throw error;
   return data;
+}
+async function forgetMissingTask(id, error, canForget = () => true) {
+  if (error.message !== 'Task not found') return false;
+  const generation = sessionGeneration;
+  const { data, error: readError } = await supabaseClient.from('todos').select('id').eq('id', id).maybeSingle();
+  if (generation !== sessionGeneration || readError || data || !canForget()) return false;
+  state.snapshot.delete(id);
+  state.tasks = state.tasks.filter(task => task.id !== id);
+  if (state.expandedTaskId === id) state.expandedTaskId = null;
+  return true;
 }
 async function flushRemoteTasks() {
   if (!state.workspace || !state.user) return;
@@ -123,13 +137,31 @@ async function flushRemoteTasks() {
           const fields = taskPayload(captured);
           const patch = previous ? Object.fromEntries(Object.entries(fields).filter(([k, v]) => !same(v, taskPayload(previous)[k]))) : fields;
           if (previous && Object.keys(patch).length === 0) continue;
+          // Pending proposals cannot be edited. Incidental list ordering isn't an edit.
+          if (previous && previous.approval !== 'accepted' && Object.keys(patch).length === 1 && 'sort_order' in patch) {
+            const current = state.tasks.find(task => task.id === captured.id);
+            if (current) current.sortOrder = previous.sortOrder;
+            continue;
+          }
           const action = previous ? 'patch' : 'create';
           if (!previous) {
             // Creation accepts the minimal fields; optional details follow in later patches.
             for (const k of ['status', 'due_date', 'discussion_url']) delete patch[k];
           }
-          const result = await rpc('task_command', { w: state.workspace.id, action, payload: { id: captured.id, ...patch,
-            ...(previous ? { expected_updated_at: previous.updated_at } : {}) } });
+          let result;
+          try {
+            result = await rpc('task_command', { w: state.workspace.id, action, payload: { id: captured.id, ...patch,
+              ...(previous ? { expected_updated_at: previous.updated_at } : {}) } });
+          } catch (error) {
+            // Sorting touches every row. A stale, removed row must not block new tasks.
+            // Never discard substantive edits made since this save began.
+            const onlyOrderChanged = () => {
+              const current = state.tasks.find(task => task.id === captured.id);
+              return previous && current && TASK_FIELDS.every(key => key === 'sort_order' || same(taskPayload(current)[key], taskPayload(previous)[key]));
+            };
+            if (generation === sessionGeneration && onlyOrderChanged() && await forgetMissingTask(captured.id, error, onlyOrderChanged)) continue;
+            throw error;
+          }
           if (generation !== sessionGeneration) return;
           const canonical = taskFromDatabase(result.task);
           const current = state.tasks.find(t => t.id === captured.id);
@@ -147,7 +179,11 @@ async function flushRemoteTasks() {
         for (const [id, previous] of [...state.snapshot]) {
           if (generation !== sessionGeneration) return;
           if (!ids.has(id)) {
-            await rpc('task_command', { w: state.workspace.id, action: 'delete', payload: { id, expected_updated_at: previous.updated_at } });
+            try {
+              await rpc('task_command', { w: state.workspace.id, action: 'delete', payload: { id, expected_updated_at: previous.updated_at } });
+            } catch (error) {
+              if (generation !== sessionGeneration || !await forgetMissingTask(id, error)) throw error;
+            }
             state.snapshot.delete(id);
           }
         }
@@ -194,13 +230,23 @@ async function runTaskCommand(task, action, payload = {}) {
   await flushRemoteTasks();
   if (saveRequested) { showToast('Save your pending changes before continuing'); return; }
   const current = state.tasks.find(t => t.id === task.id);
+  if (!current) return;
   try {
     const result = await rpc('task_command', { w: state.workspace.id, action,
       payload: { id: task.id, expected_updated_at: current.updated_at, ...payload } });
+    if (result.task?.deleted_at) {
+      state.tasks = state.tasks.filter(item => item.id !== task.id);
+      state.snapshot.delete(task.id);
+      if (state.expandedTaskId === task.id) state.expandedTaskId = null;
+      render();
+    }
     if (result.proposed) showToast('Rescheduling sent for approval');
     await syncFromRemote({ force: true });
     return result;
-  } catch (error) { showToast(error.message, 'Refresh', () => syncFromRemote()); }
+  } catch (error) {
+    if (action === 'delete' && await forgetMissingTask(task.id, error)) { render(); return { deleted: true }; }
+    showToast(error.message, 'Refresh', () => syncFromRemote());
+  }
 }
 function preferencesFromDatabase(row) {
   return normalizePreferences({ ...row, viewMode: row.view_mode, ownerFilter: row.owner_filter, sortBy: row.sort_by, sortDesc: row.sort_desc });
@@ -222,6 +268,8 @@ async function syncFromRemote({ force = false } = {}) {
   if (state.syncTimer || saveRequested) { await flushRemoteTasks(); if (saveRequested) return; }
   state.isSyncing = true;
   const generation = sessionGeneration;
+  const mutationVersion = taskMutationVersion;
+  let readBecameStale = false;
   try {
     const { data: workspaces, error } = await supabaseClient.from('workspaces').select('*').order('created_at');
     if (error) throw error;
@@ -250,6 +298,7 @@ async function syncFromRemote({ force = false } = {}) {
     const results = await Promise.all(queries);
     for (const result of results) if (result.error) throw result.error;
     if (generation !== sessionGeneration) return;
+    if (mutationVersion !== taskMutationVersion) { readBecameStale = true; return; }
     // Don't replace text while someone is entering it. The next focus/poll catches up.
     if (!force && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName) && !document.body.classList.contains('auth-pending')) return;
     const [tasks, members, categories, proposals, slackConnection, attentionHistory, preferences] = results.map(r => r.data);
@@ -276,7 +325,12 @@ async function syncFromRemote({ force = false } = {}) {
     const message = /workspaces|does not exist|schema cache/.test(error.message) ? 'The workspace database update must be installed before this app can open.' : error.message;
     if (document.body.classList.contains('auth-pending')) elements.authMessage.textContent = message;
     else showToast(message);
-  } finally { if (generation === sessionGeneration) state.isSyncing = false; }
+  } finally {
+    if (generation === sessionGeneration) {
+      state.isSyncing = false;
+      if (readBecameStale) void syncFromRemote();
+    }
+  }
 }
 function showToast(message, actionLabel, action) {
   let toast = document.querySelector('#workspaceToast');
